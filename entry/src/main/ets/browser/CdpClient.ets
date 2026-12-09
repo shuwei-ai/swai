@@ -1,6 +1,11 @@
 /*
  * Chrome DevTools Protocol (CDP) Client for ArkWeb on HarmonyOS.
- * Communicates with ArkWeb's Chromium DevTools server over local TCP Loopback (ws://127.0.0.1:port).
+ * Connects to ArkWeb's Chromium DevTools server over local TCP loopback
+ * (ws://127.0.0.1:port) for connection checks and Emulation setup.
+ *
+ * Automated page navigation/DOM control runs in DSH via rawfile/dsh_bridge/cdp-driver.mjs.
+ *
+ * SPDX-License-Identifier: Apache-2.0
  */
 import http from '@ohos.net.http';
 import webSocket from '@ohos.net.webSocket';
@@ -9,7 +14,7 @@ import hilog from '@ohos.hilog';
 const DOMAIN: number = 0x0001;
 const TAG: string = 'CdpClient';
 
-export interface CdpTarget {
+interface CdpTarget {
   id: string;
   title: string;
   type: string;
@@ -21,30 +26,19 @@ export interface CdpResponse {
   id?: number;
   result?: Record<string, Object>;
   error?: Record<string, Object>;
-  method?: string;
-  params?: Record<string, Object>;
 }
 
 export class CdpClient {
   private ws: webSocket.WebSocket | null = null;
   private isConnected: boolean = false;
-  private currentWsUrl: string = '';
   private nextRequestId: number = 1;
   private pendingRequests: Map<number, (resp: CdpResponse) => void> = new Map();
-  private eventHandlers: Map<string, Array<(params: Record<string, Object>) => void>> = new Map();
 
   public isReady(): boolean {
     return this.isConnected && this.ws !== null;
   }
 
-  public getWsUrl(): string {
-    return this.currentWsUrl;
-  }
-
-  /**
-   * Discover available DevTools targets from http://127.0.0.1:{port}/json/list
-   */
-  public async discoverTargets(port: number = 9222): Promise<CdpTarget[]> {
+  private async discoverTargets(port: number = 9222): Promise<CdpTarget[]> {
     const req = http.createHttp();
     try {
       const res = await req.request(`http://127.0.0.1:${port}/json/list`, {
@@ -80,7 +74,7 @@ export class CdpClient {
   /**
    * Connect to the first non-excluded page target on the given DevTools port.
    * Excludes protected origins (such as the host DSH chat WebView) so CDP never
-   * hijacks the agent's own UI window.
+   * attaches to the agent's own UI window.
    */
   public async connect(port: number = 9222, excludeUrlPrefixes: string[] = []): Promise<boolean> {
     if (this.isConnected) {
@@ -122,7 +116,6 @@ export class CdpClient {
     }
 
     let wsUrl = pageTarget.webSocketDebuggerUrl;
-    // Replace localhost with 127.0.0.1 to avoid local DNS resolve hiccups
     if (wsUrl.includes('localhost:')) {
       wsUrl = wsUrl.replace('localhost:', '127.0.0.1:');
     }
@@ -136,12 +129,11 @@ export class CdpClient {
         if (this.ws) {
           try {
             this.ws.close();
-          } catch (e) {
+          } catch (_e) {
             // ignore
           }
         }
 
-        this.currentWsUrl = url;
         this.ws = webSocket.createWebSocket();
 
         let resolved = false;
@@ -153,19 +145,17 @@ export class CdpClient {
           }
         }, 5000);
 
-        this.ws.on('open', (err, value) => {
+        this.ws.on('open', (_err, _value) => {
           if (!resolved) {
             resolved = true;
             clearTimeout(timeoutTimer);
             this.isConnected = true;
             hilog.info(DOMAIN, TAG, 'CDP WebSocket connected: %{public}s', url);
-            // Enable default domains
-            this.initDomains();
             resolve(true);
           }
         });
 
-        this.ws.on('message', (err, value) => {
+        this.ws.on('message', (_err, value) => {
           this.handleMessage(value);
         });
 
@@ -178,7 +168,7 @@ export class CdpClient {
           }
         });
 
-        this.ws.on('close', (err, value) => {
+        this.ws.on('close', (_err, _value) => {
           hilog.info(DOMAIN, TAG, 'CDP WebSocket closed');
           this.isConnected = false;
           this.ws = null;
@@ -190,16 +180,6 @@ export class CdpClient {
         resolve(false);
       }
     });
-  }
-
-  private async initDomains(): Promise<void> {
-    try {
-      await this.send('Page.enable');
-      await this.send('Runtime.enable');
-      await this.send('DOM.enable');
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'Failed to enable some CDP domains: %{public}s', JSON.stringify(e));
-    }
   }
 
   private handleMessage(data: string | ArrayBuffer): void {
@@ -215,16 +195,6 @@ export class CdpClient {
         this.pendingRequests.delete(resp.id);
         if (handler) {
           handler(resp);
-        }
-        return;
-      }
-
-      if (resp.method) {
-        const listeners = this.eventHandlers.get(resp.method);
-        if (listeners && listeners.length > 0) {
-          for (let i = 0; i < listeners.length; i++) {
-            listeners[i](resp.params ?? {});
-          }
         }
       }
     } catch (err) {
@@ -284,96 +254,16 @@ export class CdpClient {
     });
   }
 
-  public on(method: string, handler: (params: Record<string, Object>) => void): void {
-    if (!this.eventHandlers.has(method)) {
-      this.eventHandlers.set(method, []);
-    }
-    this.eventHandlers.get(method)?.push(handler);
-  }
-
-  /**
-   * Evaluate a JavaScript expression inside the page context
-   */
-  public async evaluate(expression: string, awaitPromise: boolean = true): Promise<Object | undefined> {
-    const params: Record<string, Object> = {
-      'expression': expression,
-      'awaitPromise': awaitPromise,
-      'returnByValue': true
-    };
-    const resp = await this.send('Runtime.evaluate', params);
-    const resultObj = resp.result as Record<string, Object> | undefined;
-    if (resultObj) {
-      const remoteObj = resultObj['result'] as Record<string, Object> | undefined;
-      if (remoteObj && remoteObj['value'] !== undefined) {
-        return remoteObj['value'];
-      }
-      if (resultObj['exceptionDetails']) {
-        throw new Error(`JS Exception: ${JSON.stringify(resultObj['exceptionDetails'])}`);
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * Dispatch mouse click (down + up) at viewport coordinates
-   */
-  public async dispatchClick(x: number, y: number): Promise<void> {
-    const downParams: Record<string, Object> = {
-      'type': 'mousePressed',
-      'x': x,
-      'y': y,
-      'button': 'left',
-      'clickCount': 1
-    };
-    await this.send('Input.dispatchMouseEvent', downParams);
-
-    const upParams: Record<string, Object> = {
-      'type': 'mouseReleased',
-      'x': x,
-      'y': y,
-      'button': 'left',
-      'clickCount': 1
-    };
-    await this.send('Input.dispatchMouseEvent', upParams);
-  }
-
-  /**
-   * Insert text directly into the focused element
-   */
-  public async insertText(text: string): Promise<void> {
-    const params: Record<string, Object> = {
-      'text': text
-    };
-    await this.send('Input.insertText', params);
-  }
-
-  /**
-   * Capture screenshot as base64 JPEG
-   */
-  public async captureScreenshot(quality: number = 80): Promise<string> {
-    const params: Record<string, Object> = {
-      'format': 'jpeg',
-      'quality': quality
-    };
-    const resp = await this.send('Page.captureScreenshot', params);
-    const res = resp.result as Record<string, Object> | undefined;
-    if (res && typeof res['data'] === 'string') {
-      return res['data'] as string;
-    }
-    return '';
-  }
-
   public close(): void {
     if (this.ws) {
       try {
         this.ws.close();
-      } catch (e) {
+      } catch (_e) {
         // ignore
       }
       this.ws = null;
     }
     this.isConnected = false;
     this.pendingRequests.clear();
-    this.eventHandlers.clear();
   }
 }

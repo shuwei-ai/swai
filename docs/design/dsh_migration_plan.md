@@ -1,132 +1,103 @@
-# Swai (Shuwei HShell) Agent 架构迁移至 DeepSeek Harness (DSH) 方案设计
+# Swai DeepSeek Harness (DSH) 已落地架构说明
 
-## 1. 架构愿景与背景
-当前 Swai 项目拥有业界独创的 **HarmonyOS NEXT 本地 `hdcd` 回环特权通道（uid=2000 shell）**，并在此基础上构建了全套完整的真·UI 自动化工具（`UiTool`）、本地离线计算沙箱（`RunCodeTool` - CPython 3.13 / V8 JSVM）以及远程桌面级卸载工具（`RemoteBashTool` - 原生 SSH-2.0）。
+> **状态**：已完成迁移并清理全部旧版 ArkTS 自研 Agent（原 `AgentSession` / `LlmClient` / `superagent/` / `harness/` / `memory/` / `skills/` / `goal/` 及旧 MicroPython 资产均已移除）。本文档记录 Swai 当前实际运行的单引擎 DSH 架构。
 
-然而，当前应用层 Agent 逻辑完全由 ArkTS 手工维护（`AgentLoop.ets`, `SystemPromptAssembler.ets`, `ContextCompactor.ets`, `TicketEngine.ets`），存在以下维护与演进痛点：
-1. **模型能力与上下文治理脱节**：官方 DeepSeek Harness (DSH) 拥有专门针对 DeepSeek 模型的长上下文压缩、思维链（Thinking）流式解析、渐进式 Prompt 组装与容错重试机制；
-2. **多智能体演进孤岛**：Swai 自研的 TicketEngine 与开源主流 Multi-Agent / Swarm 协议脱节；
-3. **扩展生态闭塞**：无法直接复用 DSH 官方以及开源社区沉淀的丰富 MCP 工具和标准 Skills。
+## 1. 架构概览
 
-本方案旨在**将 Swai 当前的 Agent 核心引擎全面切换到 DeepSeek Harness (DSH)**，同时**100% 完整保留并发挥 Swai 现存的所有核心特权工具**。
+Swai 将 **DeepSeek Harness (`@deepseek-ai/dsh`)** 以进程内 `libnode.so` 运行时直接嵌入 HarmonyOS NEXT 应用进程，并通过本地回环桥接将鸿蒙特权能力（`uid=2000` HDC Shell、UI 自动化、CPython 3.13 / JSVM V8 离线沙箱、原生 SSH-2.0、系统日历与公共文件/图库）统一暴露给 DSH 智能体。
 
----
-
-## 2. 核心架构决策矩阵（基于 /grill-me 访谈结论）
-
-| 决策维度 | 确定的选型方案 | 核心理由与技术依据 |
+| 架构维度 | 已落地实现 | 对应核心代码 |
 | :--- | :--- | :--- |
-| **运行时拓扑** | **进程内嵌 Node.js (`libnode.so`, `--jitless`) + DSH 引擎** | 参考 dsh-Go 实践，保证 Agent 拥有 DSH 原生思考与调度能力，避免自研 ArkTS 复刻版的功能滞后 |
-| **工具桥接通道** | **“Cordis 插件 + C ABI (dlopen) + N-API 状态机”** | 进程内零网络损耗，严格绕过鸿蒙禁止 `fork/exec` 限制，支持原子取消、前后台生命周期锁 |
-| **工具职责划分** | **分层融合** | 标准文件操作（`read/write/edit`）使用 DSH 内部高效 Node fs；特权工具（`ui`, `bash`, `run_code`, `remote_bash`）由 Swai 接管，DSH 的 `bash` 直接路由给 Swai 的 HDC uid 2000 |
-| **多智能体架构** | **彻底替换为 DSH 原生 Subagent / Swarm** | 废弃 Swai 冗余的 `superagent/` 和 `TicketEngine`，全面拥抱 DSH 原生子智能体与会话路由 |
-| **前后端通讯** | **本地 Loopback HTTP REST + WebSocket (`$events`)** | 与 DSH 官方协议完全一致，ArkTS 前端作为标准客户端接入，打字机流式渲染与状态展示稳定解耦 |
-| **技能与记忆** | **全面遵循 DSH SKILL.md 与 Memory 规范** | 废弃 ArkTS 冗余的 Skill/Memory 解析器，将现有技能目录统一为 DSH 标准 `SKILL.md` 规范 |
+| **前端界面承载** | `Index.ets` 直接通过 ArkWeb 加载本地 DSH WebUI（静态资源走 `interceptDshStaticAsset` 本地拦截加速）；无独立 ArkTS 聊天循环 | `entry/src/main/ets/pages/Index.ets` |
+| **后台状态展示** | 使用 **思考胶囊 + 画中画 / 实况窗** 同步工具执行与思考进度（早期 `FloatPanel.ets` 已移除） | `entry/src/main/ets/window/ThinkingCapsuleManager.ets` |
+| **内嵌运行时宿主** | C++17 `DshHost` 在独立线程 `dlopen("libnode.so")` 启动 DSH，通过 `ready.json` 与 `POST /v1/host/ready` 汇报动态端口与 Token | `entry/src/main/cpp/dsh_host.{h,cpp}`、`dsh_state.h`、`DshAgentManager.ets` |
+| **工具桥接通道** | Node 侧 `bridge-client.mjs` 通过本地回环 HTTP (`127.0.0.1:38081`，兼容 C ABI `dsh_host_piha_v1`) 派发请求；ArkTS `DshToolBridge` 通过 `dshHostClaimNative` / `dshHostFinishNative` 异步认领并路由执行 | `rawfile/dsh_bridge/bridge-client.mjs`、`DshToolBridge.ets`、`ToolRegistry.ets` |
+| **DSH 插件与扩展** | `swai-host.patch.json` 注入 `swai-tools.mjs`（15 个工具）与 `swai-jev.mjs`（Jev System One 加速）；`AgentWorkspace.ets` 同步桥接脚本、`swai-fs-search.mjs`、`swai-sharp.mjs` 与 `swai_ui` Python SDK | `rawfile/dsh_bridge/*`、`rawfile/python_sdk/swai_ui/*`、`AgentWorkspace.ets` |
+| **浏览器与公众号** | ArkTS `BrowserView` / `BrowserManager` 托管 ArkWeb 与 CDP 9222 调试口；网页自动化与公众号 Markdown 排版/发布在 DSH Node 端由 `cdp-driver.mjs`、`wechat-formatter.mjs`、`wechat-poster.mjs` 执行 | `ets/browser/*`、`rawfile/dsh_bridge/{cdp-driver,wechat-formatter,wechat-poster}.mjs` |
+| **技能与记忆** | 全面使用 DSH 原生 `SKILL.md` 目录与会话/上下文治理；`ui_skill_save` 可将脱敏后的 UI 轨迹沉淀为标准 5 段式 `SKILL.md` | `swai-tools.mjs`（`ui_skill_save`） |
 
 ---
 
-## 3. 总体系统架构图
+## 2. 总体系统架构图
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                          HarmonyOS NEXT 进程空间 (Swai)                     │
 │                                                                             │
 │  ┌───────────────────────────────────────────────────────────────────────┐  │
-│  │                    ArkTS 前端界面 (Index.ets / FloatPanel.ets)        │  │
-│  │    (聊天界面、悬浮窗控制面板、打字机流式输出、Thinking 思维链折叠渲染)       │  │
+│  │               ArkUI 原生外壳 (Index.ets / SideDrawer / BrowserView)    │  │
+│  │   - 主视图：ArkWeb 承载 DSH WebUI + 本地静态资源拦截 + 配置文件直编     │  │
+│  │   - 辅助视图：全屏 Shell 终端、右侧抽屉浏览器/PiP、ThinkingCapsule      │  │
 │  └───────────────────▲───────────────────────────────────▲───────────────┘  │
-│                      │                                   │                  │
-│     1. 本地回环连接 (HTTP / WebSocket)          3. N-API 状态机驱动 (特权工具)│
+│                      │ Local HTTP / SSE                  │ N-API (libswshell.so)
 │                      ▼                                   ▼                  │
 │  ┌───────────────────────────────────────┐  ┌────────────────────────────┐  │
-│  │       libnode.so 独立线程             │  │   libswshell.so 原生宿主   │  │
-│  │                                       │  │   (CMake + C++17)          │  │
+│  │      libnode.so 独立运行线程           │  │   C++17 原生宿主与沙箱      │  │
+│  │                                       │  │   (entry/src/main/cpp)     │  │
 │  │  ┌─────────────────────────────────┐  │  ├────────────────────────────┤  │
-│  │  │ DeepSeek Harness 官方引擎        │  │  │ DshHostState 状态机        │  │
-│  │  │ (@deepseek-ai/dsh)              │  │  │ 维护 engineId / 租约 / 队列│  │
-│  │  │  - Agent Loop / Context Compactor│  │  ├────────────────────────────┤  │
-│  │  │  - Subagents / Swarm            │  │  │ C ABI: dsh_host_swai_v1    │  │
-│  │  │  - Standard Filesystem Tools    │  │  │ (dlopen 直连供 Node 插件)  │  │
-│  │  └─────────────────▲───────────────┘  │  └────────────▲───────────────┘  │
-│  │                    │                  │               │                  │
-│  │  ┌─────────────────┴───────────────┐  │               │                  │
-│  │  │ Cordis 插件: swai-bridge-plugin │──┼───────────────┘                  │
-│  │  │ 将 DSH bash / ui / run_code 映射│  │                                  │
-│  │  │ 到 C ABI 状态机                 │  │                                  │
-│  │  └─────────────────────────────────┘  │                                  │
-│  └───────────────────────────────────────┘                                  │
-│                                                          │                  │
-│                                            4. 调用真实特权工具              │
-│                                                          ▼                  │
-│                                  ┌───────────────────────────────────────┐  │
-│                                  │    Swai 核心特权能力执行中心          │  │
-│                                  │ - UiTool: uitest 布局解析 + uinput点击│  │
-│                                  │ - BashTool: 本机 hdcd (uid=2000 shell)│  │
-│                                  │ - RunCodeTool: 本地 CPython 3.13 静态库│  │
-│                                  │ - RemoteBashTool: 原生 SSH-2.0 远程执行│  │
-│                                  └───────────────────────────────────────┘  │
+│  │  │ DeepSeek Harness 官方引擎        │  │  │ DshHost + DshState         │  │
+│  │  │ (@deepseek-ai/dsh)              │  │  │ - Loopback Bridge :38081   │  │
+│  │  │  - Agent Loop / Subagents       │  │  │ - C ABI: dsh_host_piha_v1  │  │
+│  │  │  - Node fs + swai-fs-search     │  │  │ - Claim / Finish / Cancel  │  │
+│  │  │  - swai-sharp / SKILL.md        │  │  ├────────────────────────────┤  │
+│  │  └─────────────────▲───────────────┘  │  │ 原生能力库                  │  │
+│  │                    │                  │  │ - HDC (device_session)     │  │
+│  │  ┌─────────────────┴───────────────┐  │  │ - CPython 3.13 (py_sandbox)│  │
+│  │  │ Cordis 插件 (rawfile/dsh_bridge) │──┼──┤ - JSVM V8 (js_sandbox)     │  │
+│  │  │ - swai-tools.mjs (15 tools)     │  │  │ - Native SSH-2.0 (ssh_*)   │  │
+│  │  │ - swai-jev.mjs (jev_decide)     │  │  └─────────────┬──────────────┘  │
+│  │  │ - cdp-driver / wechat-poster    │  │                │                 │
+│  │  └─────────────────────────────────┘  │                │ dshHostClaim    │
+│  └───────────────────────────────────────┘                ▼                 │
+│                                            ┌─────────────────────────────┐  │
+│                                            │ DshToolBridge + ToolRegistry│  │
+│                                            │ (executeRaw 无冗余包装)      │  │
+│                                            ├─────────────────────────────┤  │
+│                                            │ 6 个 ArkTS 特权工具：        │  │
+│                                            │ - ui (UiTool + PhoneOcr)    │  │
+│                                            │ - bash (BashTool, uid=2000) │  │
+│                                            │ - offline_code (RunCodeTool)│  │
+│                                            │ - remote_bash (SSH-2.0)     │  │
+│                                            │ - calendar (Calendar Kit)   │  │
+│                                            │ - files (PublicFileTool)    │  │
+│                                            │ 内部静默通道：               │  │
+│                                            │ - dsh_image_op              │  │
+│                                            │ - swai_capsule_event        │  │
+│                                            │ - swai_open_file            │  │
+│                                            └─────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 4. 详细模块设计与改造方案
+## 3. 核心模块职责
 
-### 模块一：Native 宿主管理与 Node 嵌入（C++ / N-API）
-1. **编译集成 `libnode.so`**：
-   - 引入针对 `aarch64-linux-ohos` 构建的 `libnode.so`；
-   - 在 C++ 宿主层（`napi_init.cpp`）提供 `dshNodeStart(options)` 与 `dshNodeStop()` 导出给 ArkTS；
-   - 内部创建独立 `std::thread`，以 `--jitless` 启动 Node 实例。
-2. **标准输出管道捕获（Stdout Redirection）**：
-   - 使用 `pipe` + `dup2` 截获 Node 的标准输出；
-   - 捕获 `dsh web: http://127.0.0.1:<port>/?token=<token>`，解析随机动态端口与握手 Token；
-   - 将 `ready` 事件通过 N-API 回调给 ArkTS 前端。
-3. **C ABI 状态机（`swai_state.h`）**：
-   - 导出 `dsh_host_swai_v1` C ABI 符号；
-   - 维护线程安全的调用队列，提供 `Claim`（认领）、`Consume`（消费）、`Finish`（完成）操作，支持 30 秒默认超时与前后台门禁。
+### 3.1 Native 宿主与沙箱（`entry/src/main/cpp/`）
+- **`dsh_host.{h,cpp}` & `dsh_state.h`**：负责 `libnode.so` 加载与生命周期管理，开启 `127.0.0.1:38081` 本地工具桥接服务（`/v1/host/ready`、`/v1/tool/execute`、`/v1/tool/cancel`），并维护线程安全的 `DshState` 任务队列与 `dsh_host_piha_v1` C ABI。
+- **`py_sandbox.{h,cpp}` & `js_sandbox.{h,cpp}`**：分别封装静态链接的 **CPython 3.13**（内置 `_hdc` 桥接模块与 `swai_ui` SDK）和 HarmonyOS **JSVM (V8)**，供 `RunCodeTool` 离线执行脚本。
+- **`device_session.{h,cpp}` & `ssh_client.{h,cpp}`**：分别提供本机 `hdcd` 回环特权 Shell（`uid=2000`）和原生 SSH-2.0 远程命令执行能力。
 
-### 模块二：DSH 动态补丁与 Cordis 插件（Node.js 端）
-1. **DSH 启动补丁配置 (`swai-host.patch.json`)**：
-   - 禁用默认的桌面端 `subprocess` 和 `sandbox`；
-   - 注入定制插件：
-     - `swai-subprocess`: 拦截所有 Shell 命令，经由 C ABI 转发至 Swai 的 `hdcd` 通道；
-     - `swai-ui`: 注册 `ui` MCP 工具，透传至 Swai `UiTool`；
-     - `swai-runcode`: 注册 `run_code` MCP 工具，透传至 Swai 本地 CPython 3.13 引擎；
-     - `swai-remotebash`: 注册 `remote_bash` MCP 工具，透传至 Swai 的原生 SSH 客户端。
+### 3.2 DSH 插件层（`entry/src/main/resources/rawfile/dsh_bridge/`）
+- **`swai-tools.mjs`**：注册 15 个统一工具：
+  - 系统与设备：`ui`、`offline_code`、`remote_bash`、`capture_screen`、`hmos_service`（聚合 `calendar` 与 `files`）、`ui_skill_save`
+  - 浏览器与内容发布：`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_evaluate`、`browser_extract_text`、`browser_act`、`wechat_render_article`、`wechat_post_draft`
+  - 生命周期钩子：监听 DSH Agent 事件并向宿主推送 `swai_capsule_event`，驱动思考胶囊与实况窗状态更新。
+- **`swai-jev.mjs` & `swai-jev-client.js`**：注册 `jev_decide` 及本地 Jev 代理服务，配合 `swai_ui` Python SDK 实现快慢思考协同与视觉定位。
+- **`swai-fs-search.mjs` & `swai-sharp.mjs`**：替代桌面端外部二进制依赖，在鸿蒙进程内提供 `glob`/`grep` 文件检索与基于 `@ohos.multimedia.image` 的图片处理能力。
 
-### 模块三：工具层适配与桥接映射（ArkTS 端）
-保留并重构当前 `entry/src/main/ets/agent/tools/`：
-* **`UiTool.ets`**：保持其完整的布局抓取（`dumpLayout`）、视觉语义计算（`VisualAffordanceEngine`）、端侧 OCR 兜底（`PhoneOcr`）以及 `uitest/uinput` 自动化点击与中文输入能力不变。
-* **`BashTool.ets`**：保持与本机 `hdcd` 的回环通信（`BridgeController.getInstance().exec`），以 `uid 2000` 执行宿主命令。
-* **`RunCodeTool.ets`**：保持纯原生 CPython 3.13 静态库执行通道。
-* **`RemoteBashTool.ets`**：保持原生 SSH-2.0 执行通道。
-* **桥接调度器（`SwaiToolBridge.ets`）**：
-  - 监听 C++ 状态机的任务事件；
-  - 根据工具名称（`ui` / `bash` / `run_code` / `remote_bash`）路由至对应执行器；
-  - 执行完毕后将 JSON 结果写回状态机。
-
-### 模块四：代码清理与降冗（Retire & Clean）
-切换到 DSH 原生架构后，清理 ArkTS 侧自研的冗余逻辑：
-* **移除** `entry/src/main/ets/agent/harness/`（`AgentLoop.ets`, `SystemPromptAssembler.ets`, `ContextCompactor.ets`, `OutputTruncator.ets`）；
-* **移除** `entry/src/main/ets/agent/LlmClient.ets`（由 DSH 核心通信层全权负责）；
-* **移除** `entry/src/main/ets/agent/superagent/`（废弃自研 `TicketEngine`、`WorkerSession`，改为 DSH 原生 Subagent / Swarm）；
-* **迁移** `entry/src/main/ets/agent/skills/`（现有 Prompt Skills 直接重构为符合 DSH 标准的 `SKILL.md` 文件放在工作区）。
-
-### 模块五：ArkTS 前端连接与界面重构
-* 在 `Index.ets` 和 `FloatPanel.ets` 中引入轻量级 WebSocket 客户端（可基于鸿蒙 `@ohos.net.webSocket`）：
-  - 连接 `ws://127.0.0.1:<port>/$events?token=<token>`；
-  - 实时接收 `thinking` 事件渲染折叠思维链；
-  - 实时接收 `token` 流驱动打字机效果；
-  - 监听 `tool_call` 事件更新悬浮窗当前动作状态（如“正在读屏”、“正在输入中文”）。
+### 3.3 ArkTS 宿主与特权工具层（`entry/src/main/ets/agent/`）
+- **`DshAgentManager.ets`**：封装原生 DSH 引擎启停、`getSnapshot()`、`getAuthenticatedUrl()`，并监听 `DshToolBridge` 状态同步至 `AppStorage`。
+- **`DshToolBridge.ets`**：持续轮询 `dshHostClaimNative()`；对 `ui` 操作串行排队防屏幕竞态，其余工具并发执行；同时处理 `dsh_image_op`（`DshImageProcessor.ets`）、`swai_capsule_event` 和 `swai_open_file` 三类内部静默通道。
+- **`ToolRegistry.ets`**：通过 `executeRaw()` 直接分发 6 个特权工具（`BashTool`、`UiTool`、`RunCodeTool`、`RemoteBashTool`、`CalendarTool`、`PublicFileTool`），由 DSH 统一管理输出截断与上下文压缩。
+- **`AgentConfigStore.ets`**：仅负责持久化远程 SSH（`remote_bash` / HiSH）配置，供 `SideDrawer.ets` 与 `RemoteBashTool.ets` 读取。
 
 ---
 
-## 5. 实施路线图（Milestones）
+## 4. 迁移与清理里程碑记录
 
-| 阶段 | 核心任务 | 验收标准 |
+| 阶段 | 状态 | 关键结果 |
 | :--- | :--- | :--- |
-| **M1: 引擎启动与双向握手** | 引入 `libnode.so`，编写 C++ `HostCore` 启动管理，实现 stdout 端口/Token 捕获与 ArkTS WebSocket 连接 | ArkTS 前端成功通过 WebSocket 连上内嵌 DSH，完成第一句 Hello World 对话 |
-| **M2: C ABI 与特权工具桥接** | 编写 `swai_state.h` 状态机，开发 Node Cordis 插件，打通 `BashTool` (HDC) 与 `UiTool` | DSH 能成功调用 `ui` 工具抓取屏幕布局并完成一次自动化点击 |
-| **M3: 全套工具接入与代码降冗** | 接入 `RunCodeTool` (CPython) 与 `RemoteBashTool`；移除旧版 `AgentLoop`、`superagent/`、`LlmClient` | 全部 4 大特权工具在 DSH 调度下稳定运行，工程无孤立遗留代码 |
-| **M4: 前端交互与悬浮窗深度集成** | 悬浮窗 `FloatPanel.ets` 适配 DSH 事件流，支持 Thinking 折叠、一键中断/停止会话、实时进度更新 | 悬浮窗面板能流畅展示 DSH 推理过程并在 UI 自动化期间自动避让 |
-| **M5: 真机综合验收与鲁棒性加固** | 真机压测、前后台切换生命周期防悬挂、网络断线重连测试 | 在 HarmonyOS NEXT 真机上平稳执行长链条复杂任务 |
+| **M1: 引擎启动与宿主桥接** | 已完成 | `libnode.so` 进程内运行，`dsh_host.cpp` + `Index.ets` WebView 稳定加载并支持前台自动恢复 |
+| **M2: 全套特权工具与鸿蒙 Kit 接入** | 已完成 | 打通 `ui` / `bash` / `offline_code` (CPython 3.13 + JSVM) / `remote_bash` / `hmos_service` (`calendar` + `files`) / CDP 浏览器 / Jev 协同 |
+| **M3: 思考胶囊与画中画集成** | 已完成 | 移除依赖特权权限的 `FloatPanel.ets`，统一为 `ThinkingCapsuleManager.ets` + `BrowserFloatingPip.ets` |
+| **M4: 旧版 ArkTS Agent 与历史资产全面清理** | 已完成 | 移除旧 `AgentSession` / `LlmClient` / `superagent/` / `harness/` / `memory/` / `skills/` / `goal/`、`Index.ets` 旧 `buildAgentTab()`、MicroPython 遗留资产及旧 ArkTS 浏览器自动化代码 |
