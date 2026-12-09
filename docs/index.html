@@ -1,308 +1,319 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-accent="ocean" data-motion="standard" data-spotlight="on" data-particles="on">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Swai · 鸿蒙端侧个人智能体</title>
-  <meta name="description" content="Swai 是面向 HarmonyOS NEXT 的端侧个人智能体与系统自动化平台，内置 DeepSeek Harness、日历与文件图库原生接入、免 Root 跨应用执行。" />
+  <meta name="description" content="Swai — HarmonyOS NEXT 端侧个人智能体，进程内原生运行 DeepSeek Harness，免 Root 跨应用自动化，隐私数据不离机。" />
   <link rel="icon" type="image/png" href="images/logo.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="site-header">
+  <!-- Scroll Progress Bar -->
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+  <!-- Ambient Pointer Glow -->
+  <div class="cursor-aura" id="cursor-aura" aria-hidden="true"></div>
+
+  <!-- ==================== Header ==================== -->
+  <header class="site-header" id="site-header">
     <div class="container header-inner">
       <a class="brand" href="#top">
         <img src="images/logo.png" alt="Swai" width="30" height="30" />
         <span>Swai</span>
+        <span class="brand-badge" id="nav-release-version">v1.0.8</span>
       </a>
-      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">菜单</button>
+
       <nav aria-label="主导航">
         <ul class="nav-links" id="primary-nav">
-          <li><a href="#cases">实测案例</a></li>
-          <li><a href="#capabilities">核心能力</a></li>
-          <li><a href="#architecture">系统架构</a></li>
-          <li><a href="#quickstart">快速安装</a></li>
+          <li><a href="#cases">实测</a></li>
+          <li><a href="#capabilities">能力</a></li>
+          <li><a href="#architecture">架构</a></li>
+          <li><a href="#quickstart">安装</a></li>
           <li><a href="https://github.com/shuwei-ai/swai" target="_blank" rel="noopener noreferrer">GitHub</a></li>
         </ul>
       </nav>
+
+      <div class="header-actions">
+        <button class="fx-trigger" id="fx-trigger" type="button" aria-expanded="false" aria-controls="fx-panel" title="交互动效设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+            <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
+          </svg>
+          <span>动效</span>
+        </button>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">菜单</button>
+      </div>
     </div>
   </header>
 
+  <!-- ==================== Motion & Visual Settings Drawer ==================== -->
+  <aside class="fx-panel" id="fx-panel" aria-label="交互动效设置" hidden>
+    <div class="fx-panel-head">
+      <strong>交互与动效设置</strong>
+      <button class="fx-close" id="fx-close" type="button" aria-label="关闭设置">✕</button>
+    </div>
+
+    <div class="fx-group">
+      <label class="fx-label">动效强度</label>
+      <div class="fx-seg" role="group" aria-label="动效强度">
+        <button type="button" class="fx-seg-btn" data-fx-motion="minimal" aria-pressed="false">极简</button>
+        <button type="button" class="fx-seg-btn" data-fx-motion="standard" aria-pressed="true">标准</button>
+        <button type="button" class="fx-seg-btn" data-fx-motion="vivid" aria-pressed="false">炫酷</button>
+      </div>
+    </div>
+
+    <div class="fx-group">
+      <label class="fx-label">主题氛围</label>
+      <div class="fx-swatches" role="group" aria-label="主题氛围">
+        <button type="button" class="fx-swatch fx-swatch--ocean" data-fx-accent="ocean" aria-pressed="true" title="深海极光">
+          <span>深海</span>
+        </button>
+        <button type="button" class="fx-swatch fx-swatch--nebula" data-fx-accent="nebula" aria-pressed="false" title="星云紫境">
+          <span>星云</span>
+        </button>
+        <button type="button" class="fx-swatch fx-swatch--emerald" data-fx-accent="emerald" aria-pressed="false" title="翡翠终端">
+          <span>翡翠</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="fx-toggles">
+      <label class="fx-switch-row">
+        <span>卡片光斑 &amp; 磁吸</span>
+        <input type="checkbox" id="fx-toggle-spotlight" checked />
+        <span class="fx-switch-ui" aria-hidden="true"></span>
+      </label>
+      <label class="fx-switch-row">
+        <span>3D 星轨粒子场</span>
+        <input type="checkbox" id="fx-toggle-particles" checked />
+        <span class="fx-switch-ui" aria-hidden="true"></span>
+      </label>
+      <label class="fx-switch-row">
+        <span>自动轮播演示</span>
+        <input type="checkbox" id="fx-toggle-autoplay" checked />
+        <span class="fx-switch-ui" aria-hidden="true"></span>
+      </label>
+    </div>
+
+    <button class="fx-reset" id="fx-reset" type="button">恢复默认</button>
+  </aside>
+
   <main id="top">
-    <!-- ==================== 3D HERO STAGE ==================== -->
+    <!-- ==================== HERO + 3D DEVICE CAROUSEL ==================== -->
     <section class="hero">
       <canvas id="hero-canvas" class="hero-canvas" aria-hidden="true"></canvas>
       <div class="hero-aurora" aria-hidden="true"></div>
 
       <div class="container hero-inner">
         <div class="hero-copy">
+          <div class="hero-pill">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>HarmonyOS NEXT · In-Process DSH</span>
+          </div>
           <h1>把个人智能体装进鸿蒙手机</h1>
-          <p class="hero-sub">端侧原生运行 DeepSeek Harness，免 Root 操控应用、日历与文件图库，数据全程不离机。</p>
-          <div class="hero-cta-wrap">
-            <a class="primary-cta" id="hero-download-cta" href="https://github.com/shuwei-ai/swai/releases/latest" target="_blank" rel="noopener noreferrer">
-              下载 <span id="hero-release-version">v1.0.8</span> 未签名包
-              <span aria-hidden="true">→</span>
+          <p class="hero-sub">端侧原生执行 · 免 Root 跨应用操控 · 隐私不离机</p>
+
+          <div class="hero-actions">
+            <a class="primary-cta magnetic" id="hero-download-cta" href="https://github.com/shuwei-ai/swai/releases/latest" target="_blank" rel="noopener noreferrer">
+              <span>下载 <span id="hero-release-version">v1.0.8</span></span>
+              <span class="cta-arrow" aria-hidden="true">→</span>
             </a>
+            <a class="ghost-cta magnetic" href="#cases">查看实测</a>
           </div>
         </div>
 
+        <!-- 4-Screen Interactive 3D Phone Deck -->
         <div class="stage-3d-wrap">
           <div class="stage-toolbar">
-            <div class="segmented-control" role="tablist" aria-label="真机视图切换">
-              <button class="seg-tab" type="button" role="tab" aria-selected="true" data-stage-tab="workspace">智能体工作区</button>
-              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-stage-tab="drawer">侧边控制中心</button>
+            <div class="segmented-control" role="tablist" aria-label="真机界面预览">
+              <button class="seg-tab" type="button" role="tab" aria-selected="true" data-deck-index="0">工作区</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-deck-index="1">控制中心</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-deck-index="2">本地 Linux</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-deck-index="3">SSH 配置</button>
             </div>
           </div>
 
-          <div class="stage-3d-scene" id="phone-scene">
-            <div class="stage-3d-rig" id="phone-rig">
-              <div class="phone-3d phone-3d--main" data-phone="workspace" title="智能体工作区">
+          <div class="stage-3d-scene" id="phone-scene" tabindex="0" aria-label="真机 3D 展示台，支持点击或左右方向键切换">
+            <button class="deck-nav deck-nav--prev" id="deck-prev" type="button" aria-label="上一张">‹</button>
+            <div class="deck-rig" id="phone-rig">
+              <figure class="phone-3d" data-deck-card="0" data-pos="0">
                 <div class="phone-glare" aria-hidden="true"></div>
-                <img src="images/workspace-selector.jpg" alt="Swai 智能体首页与工作区选择" />
-              </div>
-              <div class="phone-3d phone-3d--side" data-phone="drawer" title="侧边控制中心">
+                <img src="images/workspace-selector.jpg" alt="Swai 智能体工作区" />
+                <figcaption>DSH 多工作区</figcaption>
+              </figure>
+              <figure class="phone-3d" data-deck-card="1" data-pos="1">
                 <div class="phone-glare" aria-hidden="true"></div>
-                <img src="images/side-drawer.jpg" alt="Swai 侧边抽屉与运行调试状态" />
-              </div>
-
-              <div class="float-orbit float-orbit--tl" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
-                <span>DeepSeek Harness 进程内运行</span>
-              </div>
-              <div class="float-orbit float-orbit--br" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-                <span>Calendar Kit · 文件管理 · 图库直连</span>
-              </div>
+                <img src="images/side-drawer.jpg" alt="Swai 侧边控制中心" />
+                <figcaption>调试与保活状态</figcaption>
+              </figure>
+              <figure class="phone-3d" data-deck-card="2" data-pos="2">
+                <div class="phone-glare" aria-hidden="true"></div>
+                <img src="images/remotessh0.jpg" alt="Swai 本地 Linux / SSH 状态" />
+                <figcaption>HiSH / SSH 入口</figcaption>
+              </figure>
+              <figure class="phone-3d" data-deck-card="3" data-pos="-1">
+                <div class="phone-glare" aria-hidden="true"></div>
+                <img src="images/remotessh1.jpg" alt="Swai 远程 SSH 配置弹窗" />
+                <figcaption>一键预填配置</figcaption>
+              </figure>
             </div>
+            <button class="deck-nav deck-nav--next" id="deck-next" type="button" aria-label="下一张">›</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== INTERACTIVE USE CASES ==================== -->
+    <!-- ==================== INTERACTIVE USE CASES SIMULATOR ==================== -->
     <section class="section" id="cases">
       <div class="container">
         <div class="section-head reveal">
-          <h2>一句话，手机自己把事办完</h2>
-          <p>点击任意场景，查看 Swai 在鸿蒙真机上的完整执行链路。</p>
+          <h2>一句话，手机自己办完</h2>
+          <div class="case-pills" role="tablist" aria-label="实测场景">
+            <button class="case-pill" type="button" role="tab" aria-selected="true" data-case="music">🎵 汽水搜歌</button>
+            <button class="case-pill" type="button" role="tab" aria-selected="false" data-case="ads">🎁 看广告领会员</button>
+            <button class="case-pill" type="button" role="tab" aria-selected="false" data-case="calendar">📅 系统日历</button>
+            <button class="case-pill" type="button" role="tab" aria-selected="false" data-case="files">🗂️ 文件与图库</button>
+            <button class="case-pill" type="button" role="tab" aria-selected="false" data-case="xhs">📝 发小红书</button>
+            <button class="case-pill" type="button" role="tab" aria-selected="false" data-case="wechat">📰 公众号排版</button>
+          </div>
         </div>
 
-        <div class="cases-workbench reveal">
-          <div class="case-selector" role="tablist" aria-label="使用案例切换">
-            <button class="case-tab" type="button" role="tab" aria-selected="true" data-case="music">
-              <strong>汽水音乐搜歌播放</strong>
-              <span>打开 App · 搜索歌曲 · 自动播放</span>
-            </button>
-            <button class="case-tab" type="button" role="tab" aria-selected="false" data-case="ads">
-              <strong>汽水音乐看广告领会员</strong>
-              <span>自动播激励视频 · 识别倒计时关闭</span>
-            </button>
-            <button class="case-tab" type="button" role="tab" aria-selected="false" data-case="calendar">
-              <strong>系统日历查询与建日程</strong>
-              <span>直连 Calendar Kit · 自动设提醒</span>
-            </button>
-            <button class="case-tab" type="button" role="tab" aria-selected="false" data-case="files">
-              <strong>系统文件管理与图库协同</strong>
-              <span>导出文档至系统目录 · 读取相册素材</span>
-            </button>
-            <button class="case-tab" type="button" role="tab" aria-selected="false" data-case="xhs">
-              <strong>撰写并发布小红书</strong>
-              <span>生成图文标签 · 自动选图发布</span>
-            </button>
-            <button class="case-tab" type="button" role="tab" aria-selected="false" data-case="wechat">
-              <strong>公众号写作与排版</strong>
-              <span>Markdown 转排版 · 写入后台草稿</span>
-            </button>
+        <div class="sim-stage spotlight-card reveal" id="case-stage">
+          <div class="sim-top">
+            <div class="capsule-live" id="capsule-live">
+              <span class="capsule-orb" aria-hidden="true"></span>
+              <span class="capsule-text" id="capsule-text">思考胶囊 · 执行中</span>
+            </div>
+            <span class="sim-tag" id="case-tag">UID 2000 · UI 自动化</span>
           </div>
 
-          <div class="case-stage" id="case-stage">
-            <div class="case-stage-prompt" id="case-prompt">“打开汽水音乐，搜索晴天并播放”</div>
-            <p class="case-stage-desc" id="case-desc">自动启动汽水音乐，定位搜索框输入歌名，在结果中选中目标歌曲并开始播放。</p>
+          <div class="sim-prompt-wrap">
+            <div class="sim-prompt" id="case-prompt">“打开汽水音乐，搜索晴天并播放”</div>
+          </div>
 
-            <ol class="case-timeline" id="case-timeline">
-              <li><strong>唤醒目标应用</strong><span>通过本地无线调试通道拉起汽水音乐</span></li>
-              <li><strong>视觉与节点定位</strong><span>解析 UI 布局，点击搜索框并输入歌名</span></li>
-              <li><strong>精准触发播放</strong><span>选中匹配曲目，自动开始播放</span></li>
-            </ol>
+          <ol class="sim-steps" id="case-timeline">
+            <li class="is-active">
+              <span class="sim-step-idx">01</span>
+              <strong>拉起汽水音乐</strong>
+              <span class="sim-step-chip">launch_app</span>
+            </li>
+            <li>
+              <span class="sim-step-idx">02</span>
+              <strong>定位搜索并输入</strong>
+              <span class="sim-step-chip">swai_ui</span>
+            </li>
+            <li>
+              <span class="sim-step-idx">03</span>
+              <strong>选中曲目播放</strong>
+              <span class="sim-step-chip">find_and_click</span>
+            </li>
+          </ol>
 
-            <div class="case-stage-foot" id="case-foot">
-              <a class="case-video-link" id="case-link" href="https://xhslink.cn/o/7VVzIQj4GAK" target="_blank" rel="noopener noreferrer">观看小红书真机实测视频 →</a>
+          <div class="sim-progress-track" aria-hidden="true">
+            <div class="sim-progress-fill" id="sim-progress-fill"></div>
+          </div>
+
+          <div class="sim-foot">
+            <span class="sim-meta" id="case-meta">端侧本地执行，零云端录屏</span>
+            <div id="case-foot">
+              <a class="case-video-link" href="https://xhslink.cn/o/7VVzIQj4GAK" target="_blank" rel="noopener noreferrer">观看真机实测视频 →</a>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== VISUAL BENTO CAPABILITIES ==================== -->
+    <!-- ==================== COMPACT VISUAL BENTO ==================== -->
     <section class="section" id="capabilities">
       <div class="container">
         <div class="section-head reveal">
-          <h2>为端侧执行重新设计</h2>
-          <p>推理引擎、系统服务与跨应用控制，全部收敛在一个应用内。</p>
+          <h2>核心能力</h2>
         </div>
 
         <div class="bento-grid reveal">
-          <article class="bento-tile bento-tile--wide">
+          <article class="bento-tile bento-tile--wide spotlight-card tilt-card">
             <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 360 110" fill="none">
-                <rect x="8" y="18" width="104" height="74" rx="14" fill="rgba(37,99,235,0.16)" stroke="rgba(56,189,248,0.45)"/>
-                <text x="60" y="52" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">DSH Core</text>
-                <text x="60" y="72" text-anchor="middle" fill="#94A3B8" font-size="11">libnode.so</text>
-                <path d="M114 55 H148" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 4"/>
-                <rect x="150" y="18" width="96" height="74" rx="14" fill="rgba(99,102,241,0.18)" stroke="rgba(165,180,252,0.45)"/>
-                <text x="198" y="52" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">Skills</text>
-                <text x="198" y="72" text-anchor="middle" fill="#94A3B8" font-size="11">按需加载</text>
-                <path d="M248 55 H280" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 4"/>
-                <rect x="282" y="18" width="70" height="74" rx="14" fill="rgba(20,184,166,0.16)" stroke="rgba(94,234,212,0.45)"/>
-                <text x="317" y="52" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">本地</text>
-                <text x="317" y="72" text-anchor="middle" fill="#94A3B8" font-size="11">多工作区</text>
+              <svg viewBox="0 0 360 96" fill="none">
+                <rect x="12" y="18" width="100" height="60" rx="14" class="svg-box-accent" />
+                <text x="62" y="45" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">DSH</text>
+                <text x="62" y="62" text-anchor="middle" fill="#94A3B8" font-size="10.5">libnode.so</text>
+                <path d="M116 48 H144" class="svg-flow-line" />
+                <rect x="148" y="18" width="96" height="60" rx="14" class="svg-box-soft" />
+                <text x="196" y="45" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">Skills</text>
+                <text x="196" y="62" text-anchor="middle" fill="#94A3B8" font-size="10.5">SKILL.md</text>
+                <path d="M248 48 H274" class="svg-flow-line" />
+                <rect x="278" y="18" width="70" height="60" rx="14" class="svg-box-teal" />
+                <text x="313" y="45" text-anchor="middle" fill="#F8FAFC" font-size="12.5" font-weight="700">本地</text>
+                <text x="313" y="62" text-anchor="middle" fill="#94A3B8" font-size="10.5">多工作区</text>
               </svg>
             </div>
-            <h3>进程内原生智能体引擎</h3>
-            <p>内置 DeepSeek Harness 与渐进式 Skills，流式思考链与多工作区全部本地运行。</p>
+            <h3>进程内 DSH 引擎</h3>
+            <p>流式思考链、子智能体与插件管理全部本地运行。</p>
           </article>
 
-          <article class="bento-tile">
+          <article class="bento-tile spotlight-card tilt-card">
             <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 180 110" fill="none">
-                <rect x="24" y="16" width="132" height="78" rx="16" fill="rgba(37,99,235,0.14)" stroke="rgba(96,165,250,0.45)"/>
-                <rect x="24" y="16" width="132" height="24" rx="16" fill="rgba(37,99,235,0.35)"/>
-                <circle cx="52" cy="60" r="6" fill="#38BDF8"/>
-                <rect x="68" y="54" width="68" height="6" rx="3" fill="rgba(226,232,240,0.8)"/>
-                <rect x="68" y="68" width="46" height="5" rx="2.5" fill="rgba(148,163,184,0.5)"/>
+              <svg viewBox="0 0 180 96" fill="none">
+                <rect x="16" y="18" width="66" height="60" rx="14" class="svg-box-accent" />
+                <text x="49" y="52" text-anchor="middle" fill="#F8FAFC" font-size="12" font-weight="700">Jev S1</text>
+                <path d="M84 48 H100" class="svg-flow-line" />
+                <rect x="102" y="18" width="62" height="60" rx="14" class="svg-box-soft" />
+                <text x="133" y="52" text-anchor="middle" fill="#F8FAFC" font-size="12" font-weight="700">swai_ui</text>
               </svg>
             </div>
-            <h3>鸿蒙日历原生管理</h3>
-            <p>直连 Calendar Kit，一句话查日程、建会议、设提醒。</p>
+            <h3>Jev 快慢协同</h3>
+            <p>控件树 + 截图多模态定位，低置信自动接管。</p>
           </article>
 
-          <article class="bento-tile">
+          <article class="bento-tile spotlight-card tilt-card">
             <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 180 110" fill="none">
-                <rect x="22" y="24" width="64" height="64" rx="14" fill="rgba(20,184,166,0.16)" stroke="rgba(94,234,212,0.45)"/>
-                <rect x="94" y="24" width="64" height="64" rx="14" fill="rgba(56,189,248,0.16)" stroke="rgba(125,211,252,0.45)"/>
-                <path d="M38 48h32M38 60h22" stroke="#5EEAD4" stroke-width="2.5" stroke-linecap="round"/>
-                <circle cx="116" cy="46" r="6" fill="#38BDF8"/>
-                <path d="M104 72l14-14 10 10 8-8 12 12" stroke="#7DD3FC" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <svg viewBox="0 0 180 96" fill="none">
+                <rect x="24" y="18" width="58" height="60" rx="13" class="svg-box-accent" />
+                <circle cx="53" cy="40" r="5" fill="#38BDF8" />
+                <rect x="38" y="54" width="30" height="5" rx="2.5" fill="rgba(226,232,240,0.75)" />
+                <rect x="98" y="18" width="58" height="60" rx="13" class="svg-box-teal" />
+                <path d="M112 58l11-11 8 8 6-6 9 9" stroke="#5EEAD4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </div>
-            <h3>文件管理与图库直连</h3>
-            <p>直通系统 Download、Documents 与相册图库，读写零门槛。</p>
+            <h3>鸿蒙 Kit 直连</h3>
+            <p>Calendar Kit 日历、文件管理与系统图库一键读写。</p>
           </article>
 
-          <article class="bento-tile">
+          <article class="bento-tile spotlight-card tilt-card">
             <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 180 110" fill="none">
-                <rect x="20" y="18" width="96" height="74" rx="12" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.16)"/>
-                <rect x="92" y="26" width="68" height="58" rx="12" fill="rgba(37,99,235,0.22)" stroke="rgba(96,165,250,0.6)"/>
-                <rect x="104" y="38" width="44" height="6" rx="3" fill="#E2E8F0"/>
-                <rect x="104" y="52" width="32" height="5" rx="2.5" fill="#93C5FD"/>
+              <svg viewBox="0 0 180 96" fill="none">
+                <rect x="22" y="16" width="90" height="64" rx="12" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.16)" />
+                <rect x="86" y="24" width="72" height="52" rx="12" class="svg-box-accent" />
+                <rect x="98" y="38" width="44" height="5" rx="2.5" fill="#E2E8F0" />
+                <rect x="98" y="50" width="30" height="5" rx="2.5" fill="#93C5FD" />
               </svg>
             </div>
-            <h3>右侧抽屉浏览器 &amp; 画中画</h3>
-            <p>DSH 风格侧滑浏览器、迷你画中画与登录态持久化。</p>
+            <h3>画中画 &amp; 思考胶囊</h3>
+            <p>侧滑 ArkWeb 浏览器、实况窗与后台防冻结保活。</p>
           </article>
 
-          <article class="bento-tile">
+          <article class="bento-tile spotlight-card tilt-card">
             <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 180 110" fill="none">
-                <rect x="24" y="18" width="132" height="74" rx="14" fill="rgba(15,23,42,0.9)" stroke="rgba(148,163,184,0.35)"/>
-                <path d="M44 46l12 10-12 10" stroke="#38BDF8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M66 66h34" stroke="#E2E8F0" stroke-width="2.5" stroke-linecap="round"/>
+              <svg viewBox="0 0 180 96" fill="none">
+                <rect x="20" y="16" width="140" height="64" rx="14" fill="rgba(15,23,42,0.9)" stroke="rgba(148,163,184,0.32)" />
+                <path d="M40 40l10 8-10 8" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M58 56h28" stroke="#E2E8F0" stroke-width="2.4" stroke-linecap="round" />
+                <text x="122" y="52" text-anchor="middle" fill="#94A3B8" font-size="11" font-family="monospace">Py3.13</text>
               </svg>
             </div>
-            <h3>离线沙箱与全屏终端</h3>
-            <p>内置 Python 3.13 / Node.js 沙箱与真全屏暗色 Shell，支持一键复制。</p>
+            <h3>离线沙箱 &amp; 远程 SSH</h3>
+            <p>内置 Python 3.13 / V8，支持 HiSH 与远程主机卸载。</p>
           </article>
-
-          <article class="bento-tile bento-tile--full">
-            <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 360 110" fill="none">
-                <rect x="16" y="32" width="106" height="46" rx="23" fill="rgba(37,99,235,0.22)" stroke="rgba(96,165,250,0.6)"/>
-                <circle cx="40" cy="55" r="6" fill="#38BDF8"/>
-                <text x="76" y="59" text-anchor="middle" fill="#F8FAFC" font-size="12" font-weight="600">思考胶囊</text>
-                <path d="M126 55 H182" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 4"/>
-                <rect x="186" y="22" width="158" height="66" rx="14" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.18)"/>
-                <text x="265" y="50" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">免 Root 无线调试通道</text>
-                <text x="265" y="70" text-anchor="middle" fill="#94A3B8" font-size="11">UI 解析 · 模拟操控 · 后台防冻结</text>
-              </svg>
-            </div>
-            <div>
-              <h3>跨应用自动化与思考胶囊</h3>
-              <p>本地无线调试通道驱动跨应用操控，思考胶囊贴边同步任务进度，长时任务后台防冻结。</p>
-            </div>
-          </article>
-
-          <article class="bento-tile bento-tile--wide">
-            <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 360 110" fill="none">
-                <rect x="8" y="18" width="120" height="74" rx="14" fill="rgba(16,185,129,0.16)" stroke="rgba(52,211,153,0.45)"/>
-                <text x="68" y="52" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">remote_bash</text>
-                <text x="68" y="72" text-anchor="middle" fill="#94A3B8" font-size="11">apk / pip / npm / git</text>
-                <path d="M130 55 H166" stroke="#34D399" stroke-width="2" stroke-dasharray="4 4"/>
-                <rect x="168" y="18" width="184" height="74" rx="14" fill="rgba(37,99,235,0.16)" stroke="rgba(96,165,250,0.45)"/>
-                <text x="260" y="52" text-anchor="middle" fill="#E2E8F0" font-size="13" font-weight="700">HiSH / 远程 SSH</text>
-                <text x="260" y="72" text-anchor="middle" fill="#94A3B8" font-size="11">127.0.0.1:2222 · 一键预填</text>
-              </svg>
-            </div>
-            <h3>本地 Linux / 远程 SSH</h3>
-            <p>支持一键预填 HiSH 本地 Linux（127.0.0.1:2222）及任意远程 SSH 主机。启用后 AI 可通过 <code>remote_bash</code> 执行 <code>apk</code>、<code>pip</code>、<code>npm</code>、<code>git</code> 等完整开发命令。</p>
-          </article>
-
-          <article class="bento-tile bento-tile--wide">
-            <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 360 110" fill="none">
-                <rect x="8" y="18" width="150" height="74" rx="14" fill="rgba(139,92,246,0.18)" stroke="rgba(167,139,250,0.5)"/>
-                <text x="83" y="50" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">Jev 快决策 (System 1)</text>
-                <text x="83" y="70" text-anchor="middle" fill="#C4B5FD" font-size="11">控件树 + 屏幕截图多模态</text>
-                <path d="M160 55 H198" stroke="#A78BFA" stroke-width="2" stroke-dasharray="4 4"/>
-                <rect x="200" y="18" width="152" height="74" rx="14" fill="rgba(37,99,235,0.16)" stroke="rgba(96,165,250,0.45)"/>
-                <text x="276" y="50" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">DeepSeek 主模型</text>
-                <text x="276" y="70" text-anchor="middle" fill="#94A3B8" font-size="11">swai_ui 闭环 · 低置信接管</text>
-              </svg>
-            </div>
-            <h3>Jev System One 加速 &amp; swai_ui 微内核</h3>
-            <p>支持火山方舟 Ark 与 TypeSafe Jev 双后端（<code>@swai/dsh-jev</code>）及全新 <code>swai_ui</code> Python 自动化 SDK，提供 3 级置信度协同、Box 视觉定位、前台防误触守卫与 <code>browser_act</code> 快速网页导航。</p>
-          </article>
-
-          <article class="bento-tile">
-            <div class="bento-visual" aria-hidden="true">
-              <svg viewBox="0 0 240 110" fill="none">
-                <rect x="16" y="18" width="208" height="74" rx="14" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.45)"/>
-                <text x="120" y="49" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">DSH 0.2.3-alpha.4</text>
-                <text x="120" y="71" text-anchor="middle" fill="#94A3B8" font-size="11">插件管理 · 配置文件直编 · 后台防白屏</text>
-              </svg>
-            </div>
-            <h3>插件管理、悬浮窗模式与权限同步</h3>
-            <p>支持 DSH 插件管理、应用内配置文件直编、画中画尺寸与仅实况窗切换、定时自动更新检查，以及会话默认权限变更即时同步至空白/新建会话。</p>
-          </article>
-        </div>
-
-        <div class="ssh-showcase reveal" style="margin-top: 28px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; align-items: start;">
-          <figure style="margin: 0; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 18px; padding: 14px;">
-            <img src="images/remotessh0.jpg" alt="Swai 侧边栏本地 Linux / SSH 入口" style="width: 100%; border-radius: 12px; display: block;" />
-            <figcaption style="margin-top: 10px; font-size: 0.9rem; color: #cbd5e1; text-align: center;">侧边控制中心直接查看本地 Linux / SSH 连接状态</figcaption>
-          </figure>
-          <figure style="margin: 0; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 18px; padding: 14px;">
-            <img src="images/remotessh1.jpg" alt="Swai 本地 Linux / 远程 SSH 配置弹窗" style="width: 100%; border-radius: 12px; display: block;" />
-            <figcaption style="margin-top: 10px; font-size: 0.9rem; color: #cbd5e1; text-align: center;">一键预填 HiSH 本地 Linux，支持测试连接与保存配置</figcaption>
-          </figure>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 3D ARCHITECTURE STAGE ==================== -->
+    <!-- ==================== INTERACTIVE 3-LAYER ARCHITECTURE ==================== -->
     <section class="arch-section" id="architecture">
       <div class="container">
         <div class="arch-header reveal">
-          <div>
-            <h2>三层端侧协同架构</h2>
-            <p>单进程承载全部智能体能力，敏感数据始终留在设备本地。</p>
-          </div>
-          <div class="segmented-control" role="tablist" aria-label="架构层级说明">
+          <h2>三层端侧架构</h2>
+          <div class="segmented-control" role="tablist" aria-label="架构层级高亮">
             <button class="seg-tab" type="button" role="tab" aria-selected="true" data-arch-tab="all">全景</button>
             <button class="seg-tab" type="button" role="tab" aria-selected="false" data-arch-tab="ui">UI 层</button>
             <button class="seg-tab" type="button" role="tab" aria-selected="false" data-arch-tab="runtime">运行时</button>
@@ -310,48 +321,63 @@
           </div>
         </div>
 
-        <div class="arch-card-3d reveal" id="arch-card-3d">
+        <div class="arch-card-3d tilt-card reveal" id="arch-card-3d" data-arch-focus="all">
           <img src="images/architecture.svg" alt="Swai 三层端侧协同架构图" />
+          <div class="arch-focus-mask" aria-hidden="true">
+            <div class="arch-band arch-band--ui"></div>
+            <div class="arch-band arch-band--runtime"></div>
+            <div class="arch-band arch-band--system"></div>
+          </div>
         </div>
 
         <div class="arch-caption reveal">
-          <strong id="arch-detail-title">三层解耦，全链路留在设备本地</strong>
-          <span id="arch-detail-desc">ArkUI 原生界面、进程内 DSH 运行时与 HarmonyOS 系统能力通过本地通道安全协同。</span>
+          <strong id="arch-detail-title">单进程闭环 · 敏感数据不离机</strong>
+          <span id="arch-detail-desc">ArkUI 外壳、进程内 DSH 与 HarmonyOS NDK 本地协同</span>
         </div>
       </div>
     </section>
 
-    <!-- ==================== QUICK START ==================== -->
+    <!-- ==================== COMPACT QUICK START ==================== -->
     <section class="section" id="quickstart">
       <div class="container">
-        <div class="section-head reveal">
-          <h2>三分钟部署到鸿蒙设备</h2>
-          <p>直接下载未签名 HAP 自行签名，或使用 DevEco Studio 5.0+ 一键构建。</p>
-        </div>
-
-        <div class="deploy-grid reveal">
-          <div class="code-panel">
-            <div class="code-panel-bar">
-              <span>HarmonyOS NEXT API 12+ · arm64-v8a</span>
-              <button class="copy-btn" type="button" id="copy-cli-btn">复制命令</button>
+        <div class="deploy-shell spotlight-card reveal">
+          <div class="deploy-head">
+            <div>
+              <h2>快速上手</h2>
+              <p class="deploy-sub">HarmonyOS NEXT API 12+ · arm64-v8a</p>
             </div>
-            <pre><code id="cli-code">git clone https://github.com/shuwei-ai/swai.git
+            <div class="segmented-control" role="tablist" aria-label="安装方式">
+              <button class="seg-tab" type="button" role="tab" aria-selected="true" data-install-tab="hap">下载 HAP</button>
+              <button class="seg-tab" type="button" role="tab" aria-selected="false" data-install-tab="source">源码构建</button>
+            </div>
+          </div>
+
+          <div class="deploy-pane" id="install-pane-hap">
+            <ol class="step-chips">
+              <li><span>1</span><strong>开启无线调试</strong></li>
+              <li><span>2</span><strong>侧边抽屉自动连接</strong></li>
+              <li><span>3</span><strong>勾选始终允许</strong></li>
+              <li><span>4</span><strong>按需授予日历/存储</strong></li>
+            </ol>
+            <div class="release-bar">
+              <span class="release-meta">最新版 <strong id="release-meta-version">v1.0.8</strong> · 未签名包</span>
+              <a class="primary-cta magnetic" id="release-direct-download" href="https://github.com/shuwei-ai/swai/releases/download/v1.0.8/Swai-1.0.8-unsigned.hap" target="_blank" rel="noopener noreferrer">
+                <span>下载 HAP</span>
+                <span class="cta-arrow" aria-hidden="true">→</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="deploy-pane" id="install-pane-source" hidden>
+            <div class="code-panel">
+              <div class="code-panel-bar">
+                <span>DevEco Studio 5.0+ / hdc</span>
+                <button class="copy-btn" type="button" id="copy-cli-btn">复制</button>
+              </div>
+              <pre><code id="cli-code">git clone https://github.com/shuwei-ai/swai.git
 cd swai
 node tools/fetch_deps.mjs
 ./tools/install.sh</code></pre>
-          </div>
-
-          <div class="deploy-side">
-            <ol class="mini-steps">
-              <li><strong>开启无线调试</strong><span>设置 → 开发者选项 → 无线调试</span></li>
-              <li><strong>连接本地通道</strong><span>侧边抽屉 → 开发者调试自动扫描</span></li>
-              <li><strong>授予始终允许</strong><span>系统弹窗勾选始终允许调试</span></li>
-              <li><strong>授权日历与存储</strong><span>按弹窗允许日历、下载与文档权限</span></li>
-            </ol>
-
-            <div class="release-row">
-              <span class="release-meta">最新版本 <strong id="release-meta-version">v1.0.8</strong></span>
-              <a class="primary-cta" id="release-direct-download" href="https://github.com/shuwei-ai/swai/releases/download/v1.0.8/Swai-1.0.8-unsigned.hap" target="_blank" rel="noopener noreferrer">下载未签名 HAP →</a>
             </div>
           </div>
         </div>
