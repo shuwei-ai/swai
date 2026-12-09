@@ -16,6 +16,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import dataPreferences from '@ohos.data.preferences';
 import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
+import { AiFloatOverlayManager } from './AiFloatOverlayManager';
 
 const KNOWN_APP_LABELS: Record<string, string> = {
   'com.tencent.wechat': '微信',
@@ -417,6 +418,13 @@ export class ThinkingCapsuleManager {
   // Tier 2: PiPWindow + BuilderNode
   private xComponentController: CapsuleXComponentController = new CapsuleXComponentController();
   private xComponentNode: typeNode.XComponent | null = null;
+  // Primary: Dual TYPE_FLOAT overlay (fullscreen edge beam + top control capsule)
+  private floatOverlay: AiFloatOverlayManager = AiFloatOverlayManager.getInstance();
+  private paused: boolean = false;
+  private recentSteps: string[] = [];
+  private temporarilyHiddenMode: 'none' | 'capture' | 'passthrough' | 'pip' = 'none';
+
+  // Fallback Tier 2: PiPWindow (used strictly when TYPE_FLOAT is unavailable)
   private nodeController: ThinkingCapsuleNodeController = new ThinkingCapsuleNodeController();
   private pipController: PiPWindow.PiPController | null = null;
   private pipCreating: boolean = false;
@@ -518,11 +526,15 @@ export class ThinkingCapsuleManager {
       }
     }
     if (next === 'live_only') {
+      void this.floatOverlay.hide();
       this.setPipAutoStart(false);
       this.stopPiP();
       this.disposePipController();
-    } else if (this.enabled && this.uiContext) {
-      await this.ensurePipController();
+    } else if (this.enabled && this.context && this.uiContext) {
+      const floatOk = await this.floatOverlay.prewarm(this.context);
+      if (!floatOk) {
+        await this.ensurePipController();
+      }
     }
     this.writePiPStateHint();
     this.syncAppStorage();
@@ -560,8 +572,9 @@ export class ThinkingCapsuleManager {
     if (this.abortRequested) {
       return;
     }
-    hilog.info(DOMAIN, TAG, 'User triggered emergency stop via PiP control button');
+    hilog.info(DOMAIN, TAG, 'User triggered emergency stop via floating overlay control');
     this.abortRequested = true;
+    this.paused = false;
     this.writePiPStateHint();
     this.syncPipPlaybackControl(false);
     if (this.stopRequestHandler) {
@@ -574,10 +587,66 @@ export class ThinkingCapsuleManager {
     this.onTurnError('已从悬浮窗中止任务');
   }
 
+  private handleTogglePauseFromOverlay(): void {
+    this.paused = !this.paused;
+    hilog.info(DOMAIN, TAG, 'User toggled pause from float capsule: paused=%{public}s', String(this.paused));
+    this.syncFloatOverlayState();
+    this.syncAppStorage();
+  }
+
+  private bringSwaiToForeground(): void {
+    if (!this.context) {
+      return;
+    }
+    const bundleName = this.context.applicationInfo.name || 'com.shuwei.shellbridge';
+    const want: Want = {
+      bundleName: bundleName,
+      abilityName: 'EntryAbility'
+    };
+    this.context.startAbility(want).catch((err: BusinessError) => {
+      hilog.warn(DOMAIN, TAG, 'bringSwaiToForeground failed: code=%{public}d msg=%{public}s',
+        err?.code ?? -1, err?.message ?? String(err));
+    });
+  }
+
+  private syncFloatOverlayState(): void {
+    const active = this.enabled && (this.turnActive || this.automationActive ||
+      this.params.status === 'done' || this.params.status === 'error');
+    const effectiveStatus = this.paused ? 'paused' : this.params.status;
+    this.floatOverlay.syncState({
+      active: active,
+      status: effectiveStatus,
+      headline: this.paused ? '已暂停 · 点按继续' : this.params.headline,
+      subtext: this.params.subtext,
+      appLabel: this.params.appLabel,
+      stepCount: this.params.stepCount,
+      elapsedSec: this.params.elapsedSec,
+      progressPct: this.params.progressPct,
+      paused: this.paused,
+      recentSteps: this.recentSteps
+    });
+  }
+
   async bindUIContext(context: common.UIAbilityContext, uiContext: UIContext): Promise<void> {
     this.context = context;
     this.uiContext = uiContext;
-    await this.ensurePipController();
+    this.floatOverlay.setCallbacks(
+      () => this.handleUserStopFromPiP(),
+      () => this.handleTogglePauseFromOverlay(),
+      () => this.bringSwaiToForeground()
+    );
+    if (this.enabled && this.displayMode !== 'live_only') {
+      const floatOk = await this.floatOverlay.prewarm(context);
+      if (floatOk) {
+        // Strict mutual exclusion: dispose PiP when dual TYPE_FLOAT is ready
+        this.setPipAutoStart(false);
+        this.stopPiP();
+        this.disposePipController();
+      } else {
+        await this.ensurePipController();
+      }
+    }
+    this.syncFloatOverlayState();
     this.syncAppStorage();
   }
 
@@ -586,7 +655,7 @@ export class ThinkingCapsuleManager {
   }
 
   isCapsuleVisible(): boolean {
-    return this.pipActive || this.pipStarting;
+    return this.floatOverlay.isVisible() || this.pipActive || this.pipStarting;
   }
 
   getPiPWindowId(): string {
@@ -667,6 +736,15 @@ export class ThinkingCapsuleManager {
       return [];
     }
     const copies: CapsuleScreenRect[] = [];
+    const floatRect = this.floatOverlay.getCapsuleRectPx();
+    if (floatRect !== null) {
+      copies.push({
+        left: floatRect.left,
+        top: floatRect.top,
+        right: floatRect.right,
+        bottom: floatRect.bottom
+      });
+    }
     for (let i = 0; i < this.observedOverlayRects.length; i++) {
       const r = this.observedOverlayRects[i];
       copies.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -690,6 +768,25 @@ export class ThinkingCapsuleManager {
   }
 
   async temporaryHideForAction(reason: string): Promise<boolean> {
+    // Primary path: Dual TYPE_FLOAT overlay works seamlessly in background
+    if (this.floatOverlay.isVisible()) {
+      const lower = reason.toLowerCase();
+      const isCaptureOrOcr = lower.includes('capture') || lower.includes('ocr') ||
+        lower.includes('screencap') || lower.includes('snapshot');
+      this.temporarilyHidden = true;
+      if (isCaptureOrOcr) {
+        this.temporarilyHiddenMode = 'capture';
+        hilog.debug(DOMAIN, TAG, 'Hiding dual TYPE_FLOAT overlay via opacity(0) for %{public}s', reason);
+        await this.floatOverlay.setCaptureHidden(true);
+      } else {
+        this.temporarilyHiddenMode = 'passthrough';
+        hilog.debug(DOMAIN, TAG, 'Setting float capsule pass-through for %{public}s', reason);
+        await this.floatOverlay.setPassThrough(true);
+      }
+      return true;
+    }
+
+    // Fallback path: legacy PiPWindow
     if (!this.pipActive && !this.pipStarting) {
       return false;
     }
@@ -699,6 +796,7 @@ export class ThinkingCapsuleManager {
       return false;
     }
     this.temporarilyHidden = true;
+    this.temporarilyHiddenMode = 'pip';
     hilog.debug(DOMAIN, TAG, 'Temporarily hiding PiP capsule for %{public}s', reason);
     this.stopPiP();
     await new Promise<void>((resolve) => setTimeout(resolve, 220));
@@ -709,8 +807,18 @@ export class ThinkingCapsuleManager {
     if (!this.temporarilyHidden) {
       return;
     }
+    const mode = this.temporarilyHiddenMode;
     this.temporarilyHidden = false;
-    if (this.enabled && (this.turnActive || this.automationActive) && this.inBackground) {
+    this.temporarilyHiddenMode = 'none';
+    if (mode === 'capture') {
+      void this.floatOverlay.setCaptureHidden(false);
+      return;
+    }
+    if (mode === 'passthrough') {
+      void this.floatOverlay.setPassThrough(false);
+      return;
+    }
+    if (this.enabled && (this.turnActive || this.automationActive) && this.inBackground && !this.floatOverlay.isAvailable()) {
       void this.ensurePiPStarted();
     }
   }
@@ -733,8 +841,11 @@ export class ThinkingCapsuleManager {
       this.activeToolDepth = 0;
       this.clearAllTimers();
       await this.stopAllSurfaces();
-    } else if (this.uiContext) {
-      await this.ensurePipController();
+    } else if (this.context && this.uiContext) {
+      const floatOk = this.displayMode !== 'live_only' ? await this.floatOverlay.prewarm(this.context) : false;
+      if (!floatOk) {
+        await this.ensurePipController();
+      }
     }
     this.syncAppStorage();
   }
@@ -757,6 +868,8 @@ export class ThinkingCapsuleManager {
       this.params.elapsedSec = 0;
       this.params.prevStep = '';
       this.params.progressPct = 16;
+      this.recentSteps = [];
+      this.paused = false;
     }
     this.lastActivityMs = now;
 
@@ -770,13 +883,20 @@ export class ThinkingCapsuleManager {
     this.writePiPStateHint();
     this.syncPipPlaybackControl(true);
 
-    this.setPipAutoStart(this.displayMode !== 'live_only');
+    this.setPipAutoStart(this.displayMode !== 'live_only' && !this.floatOverlay.isAvailable());
     this.startTicker();
     this.syncSurfaces(true);
     this.syncAppStorage();
   }
 
   private pushStepTrail(nextHeadline: string): void {
+    const cleanNext = nextHeadline.trim();
+    if (cleanNext.length > 0 && cleanNext !== '正在理解任务需求' && cleanNext !== '准备执行任务') {
+      const clipped = cleanNext.length > 26 ? `${cleanNext.slice(0, 26)}…` : cleanNext;
+      if (this.recentSteps.length === 0 || this.recentSteps[0] !== clipped) {
+        this.recentSteps = [clipped].concat(this.recentSteps).slice(0, 4);
+      }
+    }
     const prev = this.params.headline.trim();
     if (prev.length > 0 && prev !== nextHeadline &&
       prev !== '正在理解任务需求' && prev !== '准备执行任务' &&
@@ -1031,7 +1151,7 @@ export class ThinkingCapsuleManager {
     this.syncPipPlaybackControl(true);
 
     if (this.inBackground || this.automationActive || this.pipActive) {
-      this.setPipAutoStart(this.displayMode !== 'live_only');
+      this.setPipAutoStart(this.displayMode !== 'live_only' && !this.floatOverlay.isAvailable());
       this.startTicker();
       this.syncSurfaces(false);
     }
@@ -1083,9 +1203,12 @@ export class ThinkingCapsuleManager {
     this.params.status = 'done';
     this.params.badgeLabel = '已完成';
     this.params.headline = cleanSummary.length > 0 ? `✓ ${cleanSummary}` : '✓ 任务已执行完成';
+    this.paused = false;
     this.nodeController.updateParams(this.params);
+    this.syncFloatOverlayState();
 
-    const hasFloatingVisible = this.inBackground || this.pipActive || this.liveViewActive || this.notificationActive;
+    const hasFloatingVisible = this.inBackground || this.floatOverlay.isVisible() ||
+      this.pipActive || this.liveViewActive || this.notificationActive;
     if (!hasFloatingVisible) {
       this.stopAllSurfaces();
       this.syncAppStorage();
@@ -1121,9 +1244,12 @@ export class ThinkingCapsuleManager {
     this.params.status = 'error';
     this.params.badgeLabel = '已中断';
     this.params.headline = clipped.length > 0 ? `执行中断: ${clipped}` : '任务执行已中断';
+    this.paused = false;
     this.nodeController.updateParams(this.params);
+    this.syncFloatOverlayState();
 
-    const hasFloatingVisible = this.inBackground || this.pipActive || this.liveViewActive || this.notificationActive;
+    const hasFloatingVisible = this.inBackground || this.floatOverlay.isVisible() ||
+      this.pipActive || this.liveViewActive || this.notificationActive;
     if (!hasFloatingVisible) {
       this.stopAllSurfaces();
       this.syncAppStorage();
@@ -1146,15 +1272,20 @@ export class ThinkingCapsuleManager {
     this.clearLiveViewStopTimer();
     this.setPipAutoStart(false);
 
+    if (this.floatOverlay.isVisible()) {
+      void this.floatOverlay.hide();
+    }
     if (this.pipActive || this.pipStarting) {
       this.stopPiP();
     }
     if (!this.turnActive && this.activeToolDepth === 0) {
       this.automationActive = false;
+      this.paused = false;
       this.stopTicker();
       this.stopLiveViewSurface();
       this.cancelNotificationFallback();
     }
+    this.syncFloatOverlayState();
     this.syncAppStorage();
   }
 
@@ -1175,7 +1306,7 @@ export class ThinkingCapsuleManager {
         ? '轻点悬浮窗返回 Swai 确认操作'
         : DEFAULT_INTERACTIVE_HINT;
       this.nodeController.updateParams(this.params);
-      this.setPipAutoStart(this.displayMode !== 'live_only');
+      this.setPipAutoStart(this.displayMode !== 'live_only' && !this.floatOverlay.isAvailable());
       this.startTicker();
       this.syncSurfaces(true);
     }
@@ -1187,7 +1318,9 @@ export class ThinkingCapsuleManager {
     this.turnActive = false;
     this.automationActive = false;
     this.activeToolDepth = 0;
+    this.paused = false;
     await this.stopAllSurfaces();
+    await this.floatOverlay.destroy();
     this.disposePipController();
     this.xComponentNode = null;
     this.uiContext = null;
@@ -1331,6 +1464,13 @@ export class ThinkingCapsuleManager {
     if (!this.enabled || this.displayMode === 'live_only' || !this.context || !this.uiContext || this.inBackground) {
       return;
     }
+    // Primary: prewarm dual TYPE_FLOAT in foreground so it can show/hide freely in background
+    const floatOk = this.floatOverlay.isAvailable() || await this.floatOverlay.prewarm(this.context);
+    if (floatOk) {
+      this.syncFloatOverlayState();
+      return;
+    }
+    // Fallback only: PiPWindow when TYPE_FLOAT is unavailable
     if (this.pipActive) {
       return;
     }
@@ -1394,7 +1534,26 @@ export class ThinkingCapsuleManager {
     if (!this.enabled || !this.context) {
       return;
     }
-    if (this.displayMode !== 'live_only' && (this.inBackground || this.automationActive) && isActiveCapsuleStatus(this.params.status)) {
+    this.syncFloatOverlayState();
+
+    const wantFloating = this.displayMode !== 'live_only' &&
+      (this.inBackground || this.automationActive) &&
+      isActiveCapsuleStatus(this.params.status);
+
+    if (wantFloating && this.floatOverlay.isAvailable()) {
+      // Primary: Pure Dual TYPE_FLOAT (never stack PiPWindow on top)
+      if (this.pipActive || this.pipStarting) {
+        this.setPipAutoStart(false);
+        this.stopPiP();
+      }
+      await this.floatOverlay.show();
+      this.writePiPStateHint();
+      this.syncAppStorage();
+      return;
+    }
+
+    // Fallback path: PiPWindow + LiveView + Notification (only when TYPE_FLOAT is unavailable or live_only)
+    if (wantFloating) {
       await this.ensurePipController();
       void this.ensurePiPStarted();
     }
@@ -1407,10 +1566,16 @@ export class ThinkingCapsuleManager {
   }
 
   private async stopAllSurfaces(): Promise<void> {
+    this.paused = false;
+    this.temporarilyHidden = false;
+    this.temporarilyHiddenMode = 'none';
+    await this.floatOverlay.hide();
+    this.syncFloatOverlayState();
     this.setPipAutoStart(false);
     this.stopPiP();
     await this.stopLiveViewSurface();
     await this.cancelNotificationFallback();
+    this.writePiPStateHint();
     this.syncAppStorage();
   }
 
@@ -1623,6 +1788,7 @@ export class ThinkingCapsuleManager {
         this.params.elapsedSec = Math.max(0, Math.floor((Date.now() - this.turnStartMs) / 1000));
       }
       this.nodeController.updateParams(this.params);
+      this.syncFloatOverlayState();
     }, 1000);
   }
 
@@ -1880,6 +2046,12 @@ export class ThinkingCapsuleManager {
     const sizeTxt = this.sizeMode === 'compact' ? '紧凑' : (this.sizeMode === 'large' ? '大窗' : '标准');
     if (this.displayMode === 'live_only') {
       return this.liveViewActive ? '仅实况窗（活跃）' : '仅顶部实况窗（零遮挡）';
+    }
+    if (this.floatOverlay.isVisible()) {
+      return this.paused ? '双悬浮窗 · 已暂停' : '双悬浮窗 · 光效 + 胶囊';
+    }
+    if (this.floatOverlay.isAvailable()) {
+      return '双悬浮窗就绪（光效 + 胶囊）';
     }
     if (this.liveViewActive && this.pipActive) {
       return `实况 + 画中画 · ${sizeTxt}`;
