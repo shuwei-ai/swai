@@ -1203,31 +1203,32 @@ html[data-spotlight='off'] .spotlight-card::after {
 .arch-card-3d {
   position: relative;
   margin-top: 24px;
-  padding: 14px;
+  padding: 12px;
   border-radius: 22px;
-  background: #ffffff;
-  box-shadow: 0 32px 72px -24px rgba(0, 0, 0, 0.78);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 32px 72px -24px rgba(0, 0, 0, 0.85);
   overflow: hidden;
-  transition: transform 240ms var(--ease-out);
+  transition: transform 240ms var(--ease-out), border-color 240ms var(--ease-out);
   will-change: transform;
 }
 
 .arch-card-3d img {
   width: 100%;
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 .arch-focus-mask {
   position: absolute;
-  inset: 14px;
-  border-radius: 12px;
+  inset: 12px;
+  border-radius: 14px;
   pointer-events: none;
 }
 
 .arch-band {
   position: absolute;
-  left: 3.6%;
-  right: 3.6%;
+  left: 3.33%;
+  right: 3.33%;
   border-radius: 14px;
   background: rgba(5, 9, 20, 0);
   border: 2px solid transparent;
@@ -1235,25 +1236,25 @@ html[data-spotlight='off'] .spotlight-card::after {
 }
 
 .arch-band--ui {
-  top: 13.8%;
-  height: 23.2%;
+  top: 13%;
+  height: 22.67%;
 }
 
 .arch-band--runtime {
-  top: 43.1%;
-  height: 23.2%;
+  top: 42.33%;
+  height: 24%;
 }
 
 .arch-band--system {
-  top: 72.4%;
-  height: 23.2%;
+  top: 73%;
+  height: 22.67%;
 }
 
 .arch-card-3d[data-arch-focus='ui'] .arch-band--ui,
 .arch-card-3d[data-arch-focus='runtime'] .arch-band--runtime,
 .arch-card-3d[data-arch-focus='system'] .arch-band--system {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.25);
+  border-color: var(--accent-bright);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.28), 0 0 28px -4px rgba(var(--accent-rgb), 0.45);
 }
 
 .arch-card-3d[data-arch-focus='ui'] .arch-band--runtime,
@@ -1262,7 +1263,7 @@ html[data-spotlight='off'] .spotlight-card::after {
 .arch-card-3d[data-arch-focus='runtime'] .arch-band--system,
 .arch-card-3d[data-arch-focus='system'] .arch-band--ui,
 .arch-card-3d[data-arch-focus='system'] .arch-band--runtime {
-  background: rgba(248, 250, 252, 0.72);
+  background: rgba(5, 9, 20, 0.72);
 }
 
 .arch-caption {

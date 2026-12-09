@@ -658,10 +658,10 @@
 
   // ==================== 7. Interactive 3-Layer Architecture Highlight ====================
   const archLayers = {
-    all: ['单进程闭环 · 敏感数据不离机', 'ArkUI 外壳、进程内 DSH 与 HarmonyOS NDK 本地协同'],
-    ui: ['UI 交互层 · ArkUI Stage', 'DSH WebUI、侧滑浏览器/PiP、思考胶囊与全屏终端'],
-    runtime: ['核心运行时 · DeepSeek Harness', 'libnode.so、DshToolBridge、CPython 3.13 / V8 与 CDP 驱动'],
-    system: ['系统底座 · HarmonyOS NDK', '本地 HDC (uid 2000)、Calendar/Files Kit 与后台长任务保活']
+    all: ['单进程闭环 · 敏感数据不离机', 'ArkUI 外壳、进程内 DSH + Jev 与 6 大鸿蒙特权工具本地协同'],
+    ui: ['UI 交互层 · ArkUI Stage Shell', 'DSH WebUI 直编、侧滑浏览器/画中画、实况窗思考胶囊与 xterm WebGL 终端'],
+    runtime: ['核心运行时 · DSH + Jev + 离线沙箱', 'libnode.so、15 个统一插件、Jev System One、CPython 3.13 / V8 与 swai_ui SDK'],
+    system: ['特权工具与系统底座 · 6 Privileged Tools', 'ToolRegistry.executeRaw() 收口 HDC、UI/OCR、Calendar/Files Kit 与原生 SSH-2.0']
   };
 
   const archTabs = document.querySelectorAll('[data-arch-tab]');
