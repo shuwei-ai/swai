@@ -32,7 +32,7 @@
 | 📱 **免 Root 跨应用自动化** | 基于本机「无线调试」回环通道（`uid 2000`）驱动 `uitest`、CoreVision OCR 与 ArkWeb CDP 9222 网页自动化，支持公众号 Markdown 排版与草稿写入 |
 | 📅 **鸿蒙原生 Kit 直连** | 通过 `hmos_service` 网关直连 **Calendar Kit**（日程查询与创建）及 **PublicFileTool**（系统 Download / Documents 与图库读写） |
 | 🌐 **画中画浏览器 & 思考胶囊** | 内置右侧抽屉 ArkWeb 浏览器（Cookie 持久化 + 迷你画中画）与思考胶囊（画中画 / 实况窗模式），配合长时任务后台防冻结 |
-| 💻 **离线沙箱、终端与原生 SSH** | 内置 **CPython 3.13 + HarmonyOS JSVM (V8)** 离线代码沙箱、**xterm.js WebGL** 全屏 Shell 终端，以及 **原生 SSH-2.0** 客户端（支持一键预填 HiSH 本地 Linux 或远程主机） |
+| 💻 **离线沙箱、终端与原生多机 SSH** | 内置 **CPython 3.13 + HarmonyOS JSVM (V8)** 离线代码沙箱、**xterm.js WebGL** 全屏 Shell 终端，以及 **原生 SSH-2.0 多主机客户端**（支持同时管理 HiSH 本地 Linux 与多台远程服务器，按别名/主机路由并发执行） |
 | 🔒 **端侧隐私优先** | 运行环境、工作区文件与本地凭证均保留在设备端，代码开源可审计 |
 
 ---
@@ -53,12 +53,12 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/remotessh0.jpg" alt="本地 Linux 与远程 SSH 状态入口" width="260" /><br />
-      <sub><b>本地 Linux / SSH 状态入口</b><br />侧边栏直显 HiSH 与远程主机连接状态</sub>
+      <img src="docs/images/remotessh0.jpg" alt="本地 Linux 与多台远程 SSH 状态入口" width="260" /><br />
+      <sub><b>本地 Linux / SSH 状态入口</b><br />设置页直显已启用主机数量与默认 SSH 目标</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/remotessh1.jpg" alt="SSH 一键预填与连接测试" width="260" /><br />
-      <sub><b>HiSH / 远程 SSH 配置</b><br />一键预填 127.0.0.1:2222，支持连通性测试</sub>
+      <img src="docs/images/remotessh1.jpg" alt="多主机 SSH 配置与连通性测试" width="260" /><br />
+      <sub><b>多主机 SSH 管理与配置</b><br />支持增删多台主机、一键预填 HiSH 与连通性测试</sub>
     </td>
   </tr>
 </table>
@@ -141,6 +141,40 @@ DSH 插件层（`swai-tools.mjs` / `swai-jev.mjs`）注册 15 个统一工具与
    - 首次连接时，在系统弹出的「**允许无线调试**」弹窗中勾选「**始终允许**」并确认。
 4. **按需授予系统服务权限**
    - 使用日历、公共文件或后台保活能力时，按系统弹窗授予对应权限即可。
+
+---
+
+## 🖥️ 多 SSH 主机管理与 `remote_bash` 用法 (Multi-Host SSH)
+
+Swai 内置原生 C++ SSH-2.0 客户端，支持同时配置并并行调用多台 Linux / macOS 服务器（含本机 **HiSH** 环境）。
+
+### 1. 主机管理（全屏配置页）
+进入 **设置 → 本地 Linux / SSH**（`RemoteSshPage`）：
+- **多主机 CRUD**：支持添加、编辑、删除多台 SSH 主机，独立控制每台主机的启停开关，并指定一台作为默认主机；首次升级会自动无损迁移旧版单机配置。
+- **快捷预填与高级凭据**：支持一键预填本机 HiSH（`127.0.0.1:2222`），支持密码、RSA PEM 私钥及预期主机指纹（`SHA256:...`）配置，并可随时单机测试连通性。
+- **AI 语义选机**：为每台主机填写**名称 / 别名**（如 `HiSH`、`GPU-L20`）与**用途说明**后，智能体可结合任务内容自动选择目标机。
+
+### 2. `remote_bash` 工具协议与 `server` 路由
+DSH 智能体通过统一的 `remote_bash` 工具操作远程主机（原生 C++ 引擎每次调用独立建连，支持同轮并发执行）：
+
+| `action` | 关键参数 | 说明 |
+| :--- | :--- | :--- |
+| `list` | 无 | 返回全部已配置主机元数据（`id` / `name` / `host` / `port` / `username` / `defaultWorkDir` / `description` / `enabled` / `isDefault` / `authMode`），**严格脱敏**不暴露密码或私钥 |
+| `test` | `server?`, `timeout_seconds?` | 探测指定主机连通性；省略 `server` 时并发探测所有已启用主机并汇总在线状态 |
+| `exec`（默认） | `command`, `server?`, `work_dir?`, `timeout_seconds?` | 在目标主机执行 Shell 命令；输出自动附带 `[SSH <name> (<host>:<port>) \| id: <id> \| Exit: <code>]` 标识，方便多机并发时区分来源 |
+
+**`server` 寻址优先级**：`id`（精确）→ `name`（忽略大小写）→ `user@host:port` / `user@host` → `host:port` → `host`（多台同 Host 命中时返回歧义提示）。省略 `server` 时优先路由至已启用的默认主机（或唯一已启用主机）。
+
+```jsonc
+// 1) 查询已配置的 SSH 主机列表
+{ "action": "list" }
+
+// 2) 并发检测全部已启用主机连通性
+{ "action": "test" }
+
+// 3) 在指定主机执行命令（可同轮并发调用多台主机）
+{ "action": "exec", "server": "GPU-L20", "command": "nvidia-smi", "work_dir": "/workspace" }
+```
 
 ---
 

@@ -25,9 +25,9 @@ Swai 将 **DeepSeek Harness (`@deepseek-ai/dsh`)** 以进程内 `libnode.so` 运
 │                          HarmonyOS NEXT 进程空间 (Swai)                     │
 │                                                                             │
 │  ┌───────────────────────────────────────────────────────────────────────┐  │
-│  │               ArkUI 原生外壳 (Index.ets / SideDrawer / BrowserView)    │  │
+│  │               ArkUI 原生外壳 (Index / SideDrawer / RemoteSshPage)      │  │
 │  │   - 主视图：ArkWeb 承载 DSH WebUI + 本地静态资源拦截 + 配置文件直编     │  │
-│  │   - 辅助视图：全屏 Shell 终端、右侧抽屉浏览器/PiP、ThinkingCapsule      │  │
+│  │   - 辅助视图：全屏 Shell 终端、多机 SSH 管理、右侧浏览器/PiP、思考胶囊  │  │
 │  └───────────────────▲───────────────────────────────────▲───────────────┘  │
 │                      │ Local HTTP / SSE                  │ N-API (libswshell.so)
 │                      ▼                                   ▼                  │
@@ -57,7 +57,7 @@ Swai 将 **DeepSeek Harness (`@deepseek-ai/dsh`)** 以进程内 `libnode.so` 运
 │                                            │ - ui (UiTool + PhoneOcr)    │  │
 │                                            │ - bash (BashTool, uid=2000) │  │
 │                                            │ - offline_code (RunCodeTool)│  │
-│                                            │ - remote_bash (SSH-2.0)     │  │
+│                                            │ - remote_bash (Multi-SSH)   │  │
 │                                            │ - calendar (Calendar Kit)   │  │
 │                                            │ - files (PublicFileTool)    │  │
 │                                            │ 内部静默通道：               │  │
@@ -75,11 +75,11 @@ Swai 将 **DeepSeek Harness (`@deepseek-ai/dsh`)** 以进程内 `libnode.so` 运
 ### 3.1 Native 宿主与沙箱（`entry/src/main/cpp/`）
 - **`dsh_host.{h,cpp}` & `dsh_state.h`**：负责 `libnode.so` 加载与生命周期管理，开启 `127.0.0.1:38081` 本地工具桥接服务（`/v1/host/ready`、`/v1/tool/execute`、`/v1/tool/cancel`），并维护线程安全的 `DshState` 任务队列与 `dsh_host_piha_v1` C ABI。
 - **`py_sandbox.{h,cpp}` & `js_sandbox.{h,cpp}`**：分别封装静态链接的 **CPython 3.13**（内置 `_hdc` 桥接模块与 `swai_ui` SDK）和 HarmonyOS **JSVM (V8)**，供 `RunCodeTool` 离线执行脚本。
-- **`device_session.{h,cpp}` & `ssh_client.{h,cpp}`**：分别提供本机 `hdcd` 回环特权 Shell（`uid=2000`）和原生 SSH-2.0 远程命令执行能力。
+- **`device_session.{h,cpp}` & `ssh_client.{h,cpp}`**：分别提供本机 `hdcd` 回环特权 Shell（`uid=2000`）和无共享状态的原生 SSH-2.0 远程命令执行能力（支持通过 `napi_create_async_work` 多主机并发执行）。
 
 ### 3.2 DSH 插件层（`entry/src/main/resources/rawfile/dsh_bridge/`）
 - **`swai-tools.mjs`**：注册 15 个统一工具：
-  - 系统与设备：`ui`、`offline_code`、`remote_bash`、`capture_screen`、`hmos_service`（聚合 `calendar` 与 `files`）、`ui_skill_save`
+  - 系统与设备：`ui`、`offline_code`、`remote_bash`（支持 `action: "list"|"test"|"exec"` 与 `server` 多主机路由）、`capture_screen`、`hmos_service`（聚合 `calendar` 与 `files`）、`ui_skill_save`
   - 浏览器与内容发布：`browser_navigate`、`browser_snapshot`、`browser_click`、`browser_type`、`browser_evaluate`、`browser_extract_text`、`browser_act`、`wechat_render_article`、`wechat_post_draft`
   - 生命周期钩子：监听 DSH Agent 事件并向宿主推送 `swai_capsule_event`，驱动思考胶囊与实况窗状态更新。
 - **`swai-jev.mjs` & `swai-jev-client.js`**：注册 `jev_decide` 及本地 Jev 代理服务，配合 `swai_ui` Python SDK 实现快慢思考协同与视觉定位。
@@ -89,7 +89,7 @@ Swai 将 **DeepSeek Harness (`@deepseek-ai/dsh`)** 以进程内 `libnode.so` 运
 - **`DshAgentManager.ets`**：封装原生 DSH 引擎启停、`getSnapshot()`、`getAuthenticatedUrl()`，并监听 `DshToolBridge` 状态同步至 `AppStorage`。
 - **`DshToolBridge.ets`**：持续轮询 `dshHostClaimNative()`；对 `ui` 操作串行排队防屏幕竞态，其余工具并发执行；同时处理 `dsh_image_op`（`DshImageProcessor.ets`）、`swai_capsule_event` 和 `swai_open_file` 三类内部静默通道。
 - **`ToolRegistry.ets`**：通过 `executeRaw()` 直接分发 6 个特权工具（`BashTool`、`UiTool`、`RunCodeTool`、`RemoteBashTool`、`CalendarTool`、`PublicFileTool`），由 DSH 统一管理输出截断与上下文压缩。
-- **`AgentConfigStore.ets`**：仅负责持久化远程 SSH（`remote_bash` / HiSH）配置，供 `SideDrawer.ets` 与 `RemoteBashTool.ets` 读取。
+- **`AgentConfigStore.ets`**：持久化多主机 SSH 配置（沙箱私有 `.remote_ssh_servers_v2.json` + Preferences 回退，自动无损迁移旧版单机 `remote_ssh_*` 键值），维护默认主机顺延、`resolveRemoteServer()` 五级寻址与歧义检测，并通过 `AppStorage` 同步多机状态摘要，供 `SideDrawer.ets`、`RemoteSshPage.ets` 与 `RemoteBashTool.ets` 共同使用。
 
 ---
 
