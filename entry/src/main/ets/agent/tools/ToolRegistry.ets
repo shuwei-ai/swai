@@ -1,45 +1,25 @@
 /*
- * Central Tool Registry for the HarmonyOS Pi Agent.
- * Registers bash, read, write, edit, ui, run_code, run_js, remote_bash,
- * browser, fetch, inspect_image, remember, and goal tools.
- * Dispatches all execution through the Harness ToolPipeline.
+ * Privileged Native Tool Registry for DeepSeek Harness (DSH) Bridge.
+ * Dispatches HarmonyOS-native tools (bash, ui, run_code/offline_code, remote_bash,
+ * calendar, files) invoked from DshToolBridge via executeRaw().
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 import { ToolCall, ToolDefinition, ToolResult } from '../types';
 import { BashTool } from './BashTool';
-import { ReadTool } from './ReadTool';
-import { WriteTool } from './WriteTool';
-import { EditTool } from './EditTool';
 import { UiTool } from './UiTool';
 import { RunCodeTool } from './RunCodeTool';
-import { RunJsTool } from './RunJsTool';
 import { RemoteBashTool } from './RemoteBashTool';
-import { BrowserTool } from './BrowserTool';
-import { FetchTool } from './FetchTool';
-import { InspectImageTool } from './InspectImageTool';
-import { RememberTool } from './RememberTool';
-import { GoalTool } from './GoalTool';
 import { CalendarTool } from './CalendarTool';
 import { PublicFileTool } from './PublicFileTool';
-import { ToolPipeline } from './ToolPipeline';
 
 export class ToolRegistry {
   static getDefinitions(): ToolDefinition[] {
     return [
       BashTool.getDefinition(),
-      ReadTool.getDefinition(),
-      WriteTool.getDefinition(),
-      EditTool.getDefinition(),
       UiTool.getDefinition(),
       RunCodeTool.getDefinition(),
-      RunJsTool.getDefinition(),
       RemoteBashTool.getDefinition(),
-      BrowserTool.getDefinition(),
-      FetchTool.getDefinition(),
-      InspectImageTool.getDefinition(),
-      RememberTool.getDefinition(),
-      GoalTool.getDefinition(),
       CalendarTool.getDefinition(),
       PublicFileTool.getDefinition()
     ];
@@ -49,31 +29,13 @@ export class ToolRegistry {
     switch (name) {
       case 'bash':
         return await BashTool.execute(id, args);
-      case 'read':
-        return await ReadTool.execute(id, args);
-      case 'write':
-        return await WriteTool.execute(id, args);
-      case 'edit':
-        return await EditTool.execute(id, args);
       case 'ui':
         return await UiTool.execute(id, args);
       case 'run_code':
       case 'offline_code':
         return await RunCodeTool.execute(id, args);
-      case 'run_js':
-        return await RunJsTool.execute(id, args);
       case 'remote_bash':
         return await RemoteBashTool.execute(id, args);
-      case 'browser':
-        return await BrowserTool.execute(id, args);
-      case 'fetch':
-        return await FetchTool.execute(id, args);
-      case 'inspect_image':
-        return await InspectImageTool.execute(id, args);
-      case 'remember':
-        return await RememberTool.execute(id, args);
-      case 'goal':
-        return await GoalTool.execute(id, args);
       case 'calendar':
         return await CalendarTool.execute(id, args);
       case 'files':
@@ -89,15 +51,9 @@ export class ToolRegistry {
     }
   }
 
-  static async execute(toolCall: ToolCall): Promise<ToolResult> {
-    return ToolPipeline.execute(toolCall, async (id: string, args: Record<string, Object>) => {
-      return await ToolRegistry.dispatchTool(id, toolCall.function.name, args);
-    });
-  }
-
   /**
-   * Executes a tool directly without ToolPipeline structured header wrapping or pre-truncation.
-   * Used by DshToolBridge so DeepSeek Harness manages spill/truncation and bash stdio cleanly.
+   * Executes a native privileged tool directly without legacy pipeline wrapping or pre-truncation.
+   * Used by DshToolBridge so DeepSeek Harness manages spill/truncation and stdio cleanly.
    */
   static async executeRaw(toolCall: ToolCall): Promise<ToolResult> {
     const id = toolCall.id;

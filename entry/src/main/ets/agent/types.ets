@@ -1,21 +1,8 @@
 /*
- * Types and definitions for the Pi Agent engine on HarmonyOS.
- * Modeled after DeepSeek Harness (DSH).
+ * Core tool & remote configuration types for Swai's DeepSeek Harness (DSH) bridge.
+ *
+ * SPDX-License-Identifier: Apache-2.0
  */
-
-export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
-
-export type ImageDetailLevel = 'low' | 'default' | 'high';
-
-export interface ImageAttachment {
-  dataUrl: string;
-  detail?: ImageDetailLevel;
-  previewUri?: string;
-  sourcePath?: string;
-  width?: number;
-  height?: number;
-  byteLength?: number;
-}
 
 export interface FunctionCallInfo {
   name: string;
@@ -26,16 +13,6 @@ export interface ToolCall {
   id: string;
   type: string;
   function: FunctionCallInfo;
-}
-
-export interface Message {
-  role: MessageRole;
-  content: string;
-  images?: ImageAttachment[];
-  reasoning_content?: string;
-  tool_calls?: ToolCall[];
-  tool_call_id?: string;
-  name?: string;
 }
 
 export class ToolProperty {
@@ -88,59 +65,8 @@ export interface ToolResult {
   toolCallId: string;
   toolName: string;
   output: string;
-  images?: ImageAttachment[];
   error?: string;
   isError: boolean;
-}
-
-export type SessionEventType =
-  | 'user_message_appended'
-  | 'thinking_delta'
-  | 'text_delta'
-  | 'tool_call_start'
-  | 'tool_call_result'
-  | 'turn_complete'
-  | 'error'
-  | 'stopped'
-  | 'memory_updated'
-  | 'goal_updated'
-  | 'goal_continued'
-  | 'intervention_triggered'
-  | 'worker_progress'
-  | 'worker_completed'
-  | 'attention_requested'
-  | 'attention_resolved';
-
-export type MemoryCategory = 'shell' | 'network' | 'permission' | 'tools' | 'device' | 'general';
-
-export interface MemoryLesson {
-  id: string;
-  category: MemoryCategory;
-  rule: string;
-  triggerPattern?: string;
-  occurrenceCount: number;
-  confidence: number;
-  createdAt: number;
-  lastUpdated: number;
-}
-
-export interface SessionEvent {
-  type: SessionEventType;
-  text?: string;
-  images?: ImageAttachment[];
-  toolCall?: ToolCall;
-  toolResult?: ToolResult;
-  error?: string;
-  memoryLesson?: MemoryLesson;
-  goal?: Object;
-}
-
-export interface AgentModelConfig {
-  baseUrl: string;
-  apiKey: string;
-  modelName: string;
-  autoRunTools: boolean;
-  enableThinking: boolean;
 }
 
 export interface RemoteServerConfig {

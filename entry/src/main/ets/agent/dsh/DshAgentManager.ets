@@ -1,11 +1,10 @@
 /**
- * Swai (Shuwei AI) <-> DeepSeek Harness (DSH) Unified Agent Manager
+ * Swai (Shuwei AI) <-> DeepSeek Harness (DSH) Engine Manager
  *
- * Implements native In-Process DeepSeek Harness execution engine on HarmonyOS NEXT:
- * - Coordinates Native C ABI (dsh_host_swai_v1) & DshToolBridge
- * - Dispatches autonomous Harness turns with LLM stream (reasoning & content)
- * - Executes native tools directly via ToolRegistry (ui, bash, run_code, remote_bash)
- * - Broadcasts streaming events to DshClient and AppStorage for UI & Float Window
+ * Manages the in-process DeepSeek Harness Node.js runtime on HarmonyOS NEXT:
+ * - Starts/stops Native C ABI host (dsh_host_swai_v1) and DshToolBridge
+ * - Tracks engine readiness, loopback URL/port, and active bridged tool state
+ * - Synchronizes runtime status to AppStorage and UI state listeners
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,11 +15,6 @@ import {
   DshHostSnapshot
 } from '../../common/NativeBridge';
 import { DshToolBridge } from './DshToolBridge';
-import { DshClient, DshStreamEvent } from './DshClient';
-import { AgentConfigStore } from '../AgentConfigStore';
-import { LlmClient } from '../LlmClient';
-import { ToolRegistry } from '../tools/ToolRegistry';
-import { ImageAttachment, Message, ToolCall } from '../types';
 import hilog from '@ohos.hilog';
 import fs from '@ohos.file.fs';
 
@@ -35,8 +29,6 @@ export interface DshUiState {
   authToken?: string;
   activeTool?: string;
   activeAction?: string;
-  currentThinking: string;
-  currentReply: string;
   lastError?: string;
 }
 
@@ -45,8 +37,6 @@ export type DshUiStateListener = (state: DshUiState) => void;
 export class DshAgentManager {
   private static instance: DshAgentManager | null = null;
   private stateListeners: DshUiStateListener[] = [];
-  private activeLlmClient: LlmClient | null = null;
-  private conversationHistory: Message[] = [];
   private workspaceRoot: string = '';
   private startEnginePromise: Promise<boolean> | null = null;
   private engineStartEpochMs: number = 0;
@@ -54,9 +44,7 @@ export class DshAgentManager {
     phase: 'idle',
     isConnected: false,
     port: 0,
-    baseUrl: '',
-    currentThinking: '',
-    currentReply: ''
+    baseUrl: ''
   };
 
   static getInstance(): DshAgentManager {
@@ -64,6 +52,17 @@ export class DshAgentManager {
       DshAgentManager.instance = new DshAgentManager();
     }
     return DshAgentManager.instance;
+  }
+
+  constructor() {
+    // Listen to native tool bridge events
+    DshToolBridge.getInstance().addListener((tool, action, status) => {
+      if (status === 'started') {
+        this.updateState({ activeTool: tool, activeAction: action });
+      } else {
+        this.updateState({ activeTool: undefined, activeAction: undefined });
+      }
+    });
   }
 
   getState(): DshUiState {
@@ -77,7 +76,7 @@ export class DshAgentManager {
           this.currentState.baseUrl = snap.baseUrl;
           this.currentState.authToken = snap.token;
         }
-      } catch (e) {
+      } catch (_e) {
         // ignore
       }
     }
@@ -112,66 +111,10 @@ export class DshAgentManager {
           }
         }
       }
-    } catch (e) {
+    } catch (_e) {
       // ignore
     }
     return state.baseUrl || '';
-  }
-
-  constructor() {
-    // Listen to tool bridge events
-    DshToolBridge.getInstance().addListener((tool, action, status) => {
-      if (status === 'started') {
-        this.updateState({ activeTool: tool, activeAction: action });
-      } else {
-        this.updateState({ activeTool: undefined, activeAction: undefined });
-      }
-    });
-
-    // Listen to client streaming events
-    DshClient.getInstance().addListener((event: DshStreamEvent) => {
-      switch (event.kind) {
-        case 'thinking':
-          this.updateState({
-            currentThinking: this.currentState.currentThinking + (event.content || '')
-          });
-          break;
-        case 'token':
-          this.updateState({
-            currentReply: this.currentState.currentReply + (event.content || '')
-          });
-          break;
-        case 'tool_call':
-          this.updateState({
-            activeTool: event.toolName,
-            activeAction: event.toolArgs
-          });
-          break;
-        case 'tool_result':
-          this.updateState({
-            activeTool: undefined,
-            activeAction: undefined
-          });
-          break;
-        case 'done':
-          this.updateState({
-            activeTool: undefined,
-            activeAction: undefined,
-            currentThinking: '',
-            currentReply: ''
-          });
-          break;
-        case 'error':
-          this.updateState({
-            activeTool: undefined,
-            activeAction: undefined,
-            currentThinking: '',
-            currentReply: '',
-            lastError: event.error
-          });
-          break;
-      }
-    });
   }
 
   addUiStateListener(listener: DshUiStateListener): void {
@@ -217,24 +160,12 @@ export class DshAgentManager {
     if (partial.activeAction !== undefined) {
       this.currentState.activeAction = partial.activeAction;
     }
-    if (partial.currentThinking !== undefined) {
-      this.currentState.currentThinking = partial.currentThinking;
-    }
-    if (partial.currentReply !== undefined) {
-      this.currentState.currentReply = partial.currentReply;
-    }
     if (partial.lastError !== undefined) {
       this.currentState.lastError = partial.lastError;
     }
 
-    // Synchronize to AppStorage for Float Window and System UI
-    // Only report running while an active turn/tool/stream is in progress (not merely when the background daemon is idle).
-    const isRunning = !!this.currentState.activeTool ||
-      this.currentState.currentThinking.length > 0 ||
-      this.currentState.currentReply.length > 0;
-
+    const isRunning = !!this.currentState.activeTool;
     AppStorage.setOrCreate('agentIsRunning', isRunning);
-    AppStorage.setOrCreate('agentThinkingText', this.currentState.currentThinking);
 
     let statusText = '待命';
     if (this.currentState.activeTool) {
@@ -244,7 +175,7 @@ export class DshAgentManager {
       statusText = 'DSH 引擎启动中...';
       AppStorage.setOrCreate('agentCurrentTool', '');
     } else if (this.currentState.phase === 'running') {
-      statusText = this.currentState.currentReply ? '正在生成回复...' : 'DSH 引擎就绪';
+      statusText = 'DSH 引擎就绪';
       AppStorage.setOrCreate('agentCurrentTool', '');
     } else if (this.currentState.phase === 'error') {
       statusText = `错误: ${this.currentState.lastError || ''}`;
@@ -365,10 +296,6 @@ export class DshAgentManager {
 
   stopEngine(): void {
     this.startEnginePromise = null;
-    if (this.activeLlmClient) {
-      this.activeLlmClient.abort();
-      this.activeLlmClient = null;
-    }
     DshToolBridge.getInstance().stop();
     dshHostStopNative();
     this.updateState({
@@ -377,158 +304,7 @@ export class DshAgentManager {
       port: 0,
       baseUrl: '',
       activeTool: undefined,
-      activeAction: undefined,
-      currentThinking: '',
-      currentReply: ''
-    });
-  }
-
-  /**
-   * Check if the given baseUrl points to a local relay or a known free model gateway
-   * that does not require an API key (dsh-our-free-model compatible endpoints).
-   */
-  private static isKeylessEndpoint(baseUrl: string): boolean {
-    const lower = (baseUrl || '').toLowerCase();
-    return lower.includes('127.0.0.1')
-      || lower.includes('localhost')
-      || lower.includes('opencode.ai')
-      || lower.includes('kilo-ai.com');
-  }
-
-  async sendPrompt(prompt: string, images?: ImageAttachment[]): Promise<boolean> {
-    const config = AgentConfigStore.getInstance().getConfig();
-    if (!DshAgentManager.isKeylessEndpoint(config.baseUrl)
-      && (!config.apiKey || config.apiKey.trim().length === 0)) {
-      const err = '请先点击右上角「模型设置」配置 API Key，或选择「🆓 免费模型」预设';
-      DshClient.getInstance().emit({ kind: 'error', error: err });
-      return false;
-    }
-
-    AppStorage.setOrCreate('agentLatestPrompt', prompt);
-    this.updateState({
-      currentThinking: '',
-      currentReply: '',
-      lastError: undefined
-    });
-
-    // Build system prompt if conversation history is empty
-    if (this.conversationHistory.length === 0) {
-      const systemPrompt = `You are Swai, an expert AI personal assistant and coding automation agent running natively on HarmonyOS NEXT (Swai - 枢维智能 · 个人智能体).
-You are powered by DeepSeek Harness (DSH). You have direct native access to device shell commands (uid=2000), UI automation (ui), file operations (read, write, edit), Python/JS execution (run_code, run_js), remote SSH execution (remote_bash), and screen inspection (inspect_image).
-
-Always be concise, precise, and proactive. When asked to perform system actions, check status, or explore, call the appropriate tools.
-When asked to check, view, inspect, or see the current device screen (e.g. 截图看下, 查看屏幕), call the inspect_image tool with source="screen". When images are attached by the user or tools, carefully inspect and describe the visual content.`;
-      this.conversationHistory.push({
-        role: 'system',
-        content: systemPrompt
-      });
-    }
-
-    const userMsg: Message = {
-      role: 'user',
-      content: prompt
-    };
-    if (images && images.length > 0) {
-      userMsg.images = images;
-    }
-    this.conversationHistory.push(userMsg);
-
-    this.activeLlmClient = new LlmClient();
-    const maxTurns = 15;
-    let turn = 0;
-
-    try {
-      while (turn < maxTurns) {
-        turn++;
-        const sanitizedHistory = LlmClient.sanitizeMessages(this.conversationHistory);
-
-        const result = await this.activeLlmClient.streamChat(
-          config,
-          sanitizedHistory,
-          ToolRegistry.getDefinitions(),
-          {
-            onThinkingDelta: (delta: string) => {
-              DshClient.getInstance().emit({ kind: 'thinking', content: delta });
-            },
-            onContentDelta: (delta: string) => {
-              DshClient.getInstance().emit({ kind: 'token', content: delta });
-            }
-          }
-        );
-
-        if (result.tool_calls && result.tool_calls.length > 0) {
-          // Append assistant message with tool calls
-          this.conversationHistory.push({
-            role: 'assistant',
-            content: result.content,
-            reasoning_content: result.reasoning_content,
-            tool_calls: result.tool_calls
-          });
-
-          // Execute each tool call sequentially
-          for (const tc of result.tool_calls) {
-            DshClient.getInstance().emit({
-              kind: 'tool_call',
-              toolName: tc.function.name,
-              toolArgs: tc.function.arguments
-            });
-
-            const toolRes = await ToolRegistry.execute(tc);
-
-            DshClient.getInstance().emit({
-              kind: 'tool_result',
-              toolName: tc.function.name,
-              toolOutput: toolRes.output || toolRes.error || '',
-              images: toolRes.images
-            });
-
-            const toolMsg: Message = {
-              role: 'tool',
-              tool_call_id: tc.id,
-              name: tc.function.name,
-              content: toolRes.output || toolRes.error || ''
-            };
-            if (toolRes.images && toolRes.images.length > 0) {
-              toolMsg.images = toolRes.images;
-            }
-            this.conversationHistory.push(toolMsg);
-          }
-
-          // Continue loop for model to evaluate tool results
-          continue;
-        }
-
-        // Final assistant turn completed without new tool calls
-        this.conversationHistory.push({
-          role: 'assistant',
-          content: result.content,
-          reasoning_content: result.reasoning_content
-        });
-        break;
-      }
-
-      DshClient.getInstance().emit({ kind: 'done' });
-      return true;
-    } catch (err) {
-      const errMsg = (err instanceof Error) ? err.message : `${err}`;
-      hilog.error(DOMAIN, TAG, 'Autonomous Harness turn error: %{public}s', errMsg);
-      DshClient.getInstance().emit({ kind: 'error', error: errMsg });
-      return false;
-    } finally {
-      this.activeLlmClient = null;
-    }
-  }
-
-  async interrupt(): Promise<boolean> {
-    if (this.activeLlmClient) {
-      this.activeLlmClient.abort();
-      this.activeLlmClient = null;
-    }
-    this.updateState({
-      activeTool: undefined,
       activeAction: undefined
     });
-    DshClient.getInstance().emit({ kind: 'done' });
-    return true;
   }
 }

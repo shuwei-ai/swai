@@ -1,15 +1,13 @@
 /*
- * Unit tests for RunCodeTool and RunJsTool.
+ * Unit tests for RunCodeTool.
  * Tests tool schemas, parameter validation, language routing, output formatting,
- * timeout handling, and ToolRegistry / ToolConcurrency integration.
+ * timeout handling, and ToolRegistry integration.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 import { describe, it, expect } from '@ohos/hypium';
 import { RunCodeTool } from '../main/ets/agent/tools/RunCodeTool';
-import { RunJsTool } from '../main/ets/agent/tools/RunJsTool';
 import { ToolRegistry } from '../main/ets/agent/tools/ToolRegistry';
-import { ToolConcurrency } from '../main/ets/agent/tools/ToolConcurrency';
 import { JsEvalNativeResult, PyEvalNativeResult } from '../main/ets/common/NativeBridge';
 
 export default function runCodeToolTest() {
@@ -23,12 +21,6 @@ export default function runCodeToolTest() {
       expect(def.function.parameters.properties['language'] !== undefined).assertTrue();
       expect(def.function.parameters.properties['input_json'] !== undefined).assertTrue();
       expect(def.function.parameters.properties['timeout_ms'] !== undefined).assertTrue();
-    });
-
-    it('RunJsTool_definition_backward_compatibility', 0, () => {
-      const def = RunJsTool.getDefinition();
-      expect(def.function.name).assertEqual('run_js');
-      expect((def.function.parameters.required ?? []).includes('code')).assertTrue();
     });
 
     it('RunCodeTool_rejects_empty_code_and_path', 0, async (done: () => void) => {
@@ -159,41 +151,10 @@ export default function runCodeToolTest() {
       done();
     });
 
-    it('RunJsTool_delegates_to_RunCodeTool', 0, async (done: () => void) => {
-      RunCodeTool.setCustomJsRunner(async (_c: string, _j: string, _t: number): Promise<JsEvalNativeResult> => {
-        const mockRes: JsEvalNativeResult = {
-          ok: true,
-          result: '42',
-          logs: '',
-          error: '',
-          elapsedMs: 3
-        };
-        return mockRes;
-      });
-
-      const res = await RunJsTool.execute('call-7', {
-        'code': '40 + 2'
-      });
-
-      expect(res.toolName).assertEqual('run_js');
-      expect(res.isError).assertFalse();
-      expect(res.output).assertContain('42');
-
-      RunCodeTool.setCustomJsRunner(null);
-      done();
-    });
-
-    it('ToolRegistry_contains_run_code_and_run_js', 0, () => {
+    it('ToolRegistry_contains_run_code', 0, () => {
       const defs = ToolRegistry.getDefinitions();
       const names = defs.map(d => d.function.name);
       expect(names.includes('run_code')).assertTrue();
-      expect(names.includes('run_js')).assertTrue();
-    });
-
-    it('ToolConcurrency_treats_run_code_as_read_only', 0, () => {
-      expect(ToolConcurrency.isReadOnly('run_code')).assertTrue();
-      expect(ToolConcurrency.isReadOnly('run_js')).assertTrue();
-      expect(ToolConcurrency.isReadOnly('bash')).assertFalse();
     });
 
     it('RunCodeTool_handles_missing_path_file', 0, async (done: () => void) => {
