@@ -4,6 +4,7 @@ import terminalEnhancementTest from './TerminalEnhancement.test';
 import developerDebugGuideTest from './DeveloperDebugGuide.test';
 import calendarToolTest from './CalendarTool.test';
 import publicFileToolTest from './PublicFileTool.test';
+import remoteBashToolTest from './RemoteBashTool.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -12,4 +13,5 @@ export default function testsuite() {
   developerDebugGuideTest();
   calendarToolTest();
   publicFileToolTest();
+  remoteBashToolTest();
 }

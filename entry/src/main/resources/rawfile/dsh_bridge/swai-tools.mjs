@@ -357,7 +357,7 @@ export function apply(ctx) {
         '- For HarmonyOS UI automation (works generically on ANY installed app without app-specific hardcoding): use `ui` for single exploratory steps (`list_apps`, `launch_app`, `find_and_click` with cached `@ref`/`id`/`text`, `input_text`, `wait_for_ui`, `run_sequence`). Whenever a task involves >=2 predictable UI steps, waits, loops, or list extraction, dynamically write and run a short Python script via `offline_code` using the built-in `import swai_ui as ui` microkernel SDK (`ui.launch`, `ui.wait_click`, `ui.type_text`, `ui.wait_until`, `ui.dismiss_if_present`, `ui.assert_state`, `ui.confirm_required`, wrapped in `ui.run_skill`). When Jev System One is enabled, leverage `ui.act(subgoal)` for exploratory multi-step micro-loops with automatic confidence escalation, `ui.judge(questions)` for single-pass parallel checks (tree-first, zero screenshot when tree is full), `ui.wait_click(..., intent="...", semantic_fallback=True)` for automatic disambiguation/self-healing, `ui.dismiss_if_present(use_jev=True)` for smart popup clearing, and `ui.locate_box()` when visual grounding is needed. Only call `ui(action="ocr")` or `capture_screen` when `TreeQuality` is `sparse`/`empty`, locating unlabeled icons, or recovering from a `swai_ui` Fail-Fast diagnostic. After completing a repeatable multi-step UI task, use `ui_skill_save` (`inspect_trace` -> `save`) to save a reusable 5-section skill.',
         '- For native HarmonyOS system capabilities (such as system Calendar management or saving/exporting files to System File Manager / Gallery), ALWAYS load the matching DSH skill (e.g. `hmos-calendar`, `hmos-files`) first for exact actions, parameters, and safety rules, then call the unified `hmos_service` gateway tool instead of simulating taps in system apps.',
         '- For inspecting the current device screen visually (e.g. unlabeled icons, Canvas/WebView/ad screens, or final visual verification), call `capture_screen`. Vision-capable models receive the clean full screenshot inline; text-only models receive the saved file path and can follow up with `ui(action="ocr")` or `ui(action="dump_tree")`.',
-        '- You have direct access to `glob` and `grep` (in-process native filesystem search), `read`/`write`/`edit` for workspace files, `bash` for HarmonyOS system commands (runs with `uid=2000` and automatically bridges `/data/storage/` sandbox paths via debug mount), `offline_code` for Python 3.13 / JS V8 execution (supports `code` or workspace `path`, `import hdc`, `import pip`, and `PIL`), and `remote_bash` for remote server execution via SSH.'
+        '- You have direct access to `glob` and `grep` (in-process native filesystem search), `read`/`write`/`edit` for workspace files, `bash` for HarmonyOS system commands (runs with `uid=2000` and automatically bridges `/data/storage/` sandbox paths via debug mount), `offline_code` for Python 3.13 / JS V8 execution (supports `code` or workspace `path`, `import hdc`, `import pip`, and `PIL`), and `remote_bash` for multi-host remote server execution via SSH (call `remote_bash({ action: "list" })` to inspect configured SSH servers, `action: "test"` to check connectivity, or pass `server` by id/name/host:port to run commands on a specific host in parallel).'
       ].join('\n')
     });
   }
@@ -475,10 +475,22 @@ export function apply(ctx) {
   // 3. Remote Desktop/Server SSH Execution Tool (`remote_bash`)
   ctx.tools.register(defineTool({
     name: 'remote_bash',
-    description: 'Executes shell commands on a remote desktop/server (Linux/macOS) via native SSH-2.0 over TCP. Use when heavy compilations, npm/pip builds, or git repos are required.',
+    description: 'Executes shell commands on configured remote Linux/macOS servers (including local HiSH) via native SSH-2.0 over TCP, with multi-host routing and concurrent execution. Use `action="list"` to inspect available SSH servers, `action="test"` to probe connectivity, or `action="exec"` (default) with optional `server` (id, name, user@host:port, host:port, or host) to run commands on a target host.',
     parameters: {
-      command: { type: 'string', description: 'Remote shell command to execute', required: true },
-      work_dir: { type: 'string', description: 'Optional remote directory' },
+      action: {
+        type: 'string',
+        enum: ['exec', 'list', 'test'],
+        description: 'Operation mode: "exec" (default, run remote command), "list" (list configured SSH hosts without exposing credentials), or "test" (probe connectivity for one server or all enabled servers).'
+      },
+      server: {
+        type: 'string',
+        description: 'Optional target SSH server selector (id, name, user@host:port, host:port, or host). Omit to use the default enabled server (or test all enabled servers when action="test").'
+      },
+      command: {
+        type: 'string',
+        description: 'Remote shell command to execute (required when action="exec").'
+      },
+      work_dir: { type: 'string', description: 'Optional remote working directory override' },
       timeout_seconds: { type: 'number', description: 'Timeout in seconds (3-300, default: 30)' }
     },
     output: {
@@ -486,10 +498,19 @@ export function apply(ctx) {
       render: renderTextOutput
     },
     async execute(args, exec) {
+      const action = typeof args?.action === 'string' && args.action.trim().length > 0
+        ? args.action.trim().toLowerCase()
+        : 'exec';
+      if (action === 'exec') {
+        const cmd = typeof args?.command === 'string' ? args.command.trim() : '';
+        if (!cmd) {
+          return { text: 'Error: Parameter `command` is required when action="exec". Use action="list" to inspect configured SSH servers.' };
+        }
+      }
       const timeoutSeconds = typeof args?.timeout_seconds === 'number' && Number.isFinite(args.timeout_seconds)
         ? Math.min(Math.max(Math.round(args.timeout_seconds), 3), 300)
-        : 30;
-      const res = await dispatchSwaiTool('remote_bash', args, (timeoutSeconds + 5) * 1000, { signal: exec?.signal });
+        : (action === 'list' ? 10 : 30);
+      const res = await dispatchSwaiTool('remote_bash', args || {}, (timeoutSeconds + 5) * 1000, { signal: exec?.signal });
       return { text: res.ok ? res.output : `SSH Exit ${res.exitCode}: ${res.error || res.output}` };
     }
   }));

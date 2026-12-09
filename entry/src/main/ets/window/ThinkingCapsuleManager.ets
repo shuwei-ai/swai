@@ -1799,8 +1799,19 @@ export class ThinkingCapsuleManager {
     if (toolName.startsWith('browser_')) {
       return '正在操作内置浏览器';
     }
-    if (toolName === 'bash' || toolName === 'remote_bash') {
-      return toolName === 'remote_bash' ? '正在执行远程终端指令' : '正在执行本地系统指令';
+    if (toolName === 'bash') {
+      return '正在执行本地系统指令';
+    }
+    if (toolName === 'remote_bash') {
+      const action = typeof args['action'] === 'string' ? (args['action'] as string).trim().toLowerCase() : 'exec';
+      const server = typeof args['server'] === 'string' ? (args['server'] as string).trim() : '';
+      if (action === 'list') {
+        return '正在查询远程 SSH 服务器列表';
+      }
+      if (action === 'test') {
+        return server.length > 0 ? `正在测试 SSH 连接 (${server})` : '正在检测远程 SSH 连通性';
+      }
+      return server.length > 0 ? `正在远程终端执行 (${server})` : '正在执行远程终端指令';
     }
 
     if (toolName === 'calendar') {

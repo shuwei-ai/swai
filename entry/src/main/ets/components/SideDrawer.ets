@@ -7,12 +7,14 @@
  */
 
 import hilog from '@ohos.hilog';
-import { LengthMetrics, promptAction, SymbolGlyphModifier } from '@kit.ArkUI';
+import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
-import { AgentConfigStore } from '../agent/AgentConfigStore';
-import { RemoteBashTool } from '../agent/tools/RemoteBashTool';
-import { RemoteServerConfig } from '../agent/types';
+import {
+  AgentConfigStore,
+  APP_STORAGE_SSH_ENABLED_COUNT,
+  APP_STORAGE_SSH_SUMMARY_TEXT
+} from '../agent/AgentConfigStore';
 import { BackgroundKeepAliveManager, KeepAliveMode } from '../service/BackgroundKeepAliveManager';
 import {
   CapsuleDisplayMode,
@@ -72,15 +74,8 @@ export struct SideDrawer {
   @State private activePage: string = 'dsh';
   @State private showKeepAliveMenu: boolean = false;
   @State private showCapsuleStyleMenu: boolean = false;
-  @State private showRemoteSshSheet: boolean = false;
-  @State private remoteEnabled: boolean = false;
-  @State private remoteHost: string = '';
-  @State private remotePort: string = '22';
-  @State private remoteUser: string = '';
-  @State private remotePassword: string = '';
-  @State private remoteWorkDir: string = '';
-  @State private remoteTesting: boolean = false;
-  @State private remoteTestResult: string = '';
+  @StorageProp(APP_STORAGE_SSH_ENABLED_COUNT) remoteSshEnabledCount: number = 0;
+  @StorageProp(APP_STORAGE_SSH_SUMMARY_TEXT) remoteSshSummaryText: string = '未配置 · 可添加 HiSH 或远程服务器';
   @StorageProp('bgKeepAliveMode') bgKeepAliveMode: KeepAliveMode = 'location';
   @StorageProp('bgKeepAliveActive') bgKeepAliveActive: boolean = false;
   @StorageProp('bgKeepAliveStatusText') bgKeepAliveStatusText: string = '准备启动';
@@ -94,6 +89,7 @@ export struct SideDrawer {
   onSelectPage?: (page: 'console' | 'dsh' | 'browser') => void = undefined;
   onOpenUrl?: (url: string) => void = undefined;
   onOpenDebugGuide?: () => void = undefined;
+  onOpenRemoteSsh?: () => void = undefined;
   onOpenAbout?: () => void = undefined;
 
   private getEffectivePhase(): HdcDebugPhase {
@@ -146,175 +142,14 @@ export struct SideDrawer {
     }
   }
 
-  private loadRemoteSshState(): void {
-    const cfg = AgentConfigStore.getInstance().getRemoteConfig();
-    this.remoteEnabled = cfg.enabled;
-    this.remoteHost = cfg.host;
-    this.remotePort = cfg.port > 0 ? `${cfg.port}` : '22';
-    this.remoteUser = cfg.username;
-    this.remotePassword = cfg.password;
-    this.remoteWorkDir = cfg.defaultWorkDir;
-  }
-
-  private buildRemoteConfig(): RemoteServerConfig {
-    const existing = AgentConfigStore.getInstance().getRemoteConfig();
-    const parsedPort = parseInt(this.remotePort.trim(), 10);
-    return {
-      enabled: this.remoteEnabled,
-      host: this.remoteHost.trim(),
-      port: !Number.isNaN(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 22,
-      username: this.remoteUser.trim(),
-      password: this.remotePassword,
-      privateKeyPem: existing.privateKeyPem,
-      defaultWorkDir: this.remoteWorkDir.trim(),
-      expectedFingerprint: existing.expectedFingerprint
-    };
-  }
-
-  private async testRemoteSsh(): Promise<void> {
-    const cfg = this.buildRemoteConfig();
-    if (!cfg.host || !cfg.username || (!cfg.password && !cfg.privateKeyPem)) {
-      this.remoteTestResult = '请先填写 Host、用户名及密码';
-      return;
+  private syncRemoteSshState(): void {
+    const store = AgentConfigStore.getInstance();
+    if (!store.isLoaded()) {
+      try {
+        const ctx = getContext(this) as common.Context;
+        store.ensureLoaded(ctx).catch(() => {});
+      } catch (_err) {}
     }
-    this.remoteTesting = true;
-    this.remoteTestResult = '正在连接...';
-    try {
-      const res = await RemoteBashTool.testConnection(cfg);
-      if (res.ok) {
-        const line = (res.output ?? '').trim().split('\n')[0] || '连接成功';
-        this.remoteTestResult = `连接成功: ${line}`;
-      } else {
-        this.remoteTestResult = `连接失败: ${res.error || 'Exit ' + res.exitCode}`;
-      }
-    } catch (err) {
-      this.remoteTestResult = `连接异常: ${err}`;
-    } finally {
-      this.remoteTesting = false;
-    }
-  }
-
-  private async saveRemoteSsh(): Promise<void> {
-    const ctx = getContext(this) as common.Context;
-    await AgentConfigStore.getInstance().saveRemoteConfig(ctx, this.buildRemoteConfig());
-    promptAction.showToast({ message: this.remoteEnabled ? '远程 SSH / HiSH 配置已保存' : '已关闭远程 SSH' });
-    this.showRemoteSshSheet = false;
-  }
-
-  @Builder
-  RemoteSshSheet() {
-    Column({ space: 12 }) {
-      Column({ space: 2 }) {
-        Text('本地 Linux / 远程 SSH')
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('sys.color.font_primary'))
-        Text('启用后 AI 可通过 remote_bash 执行 apk / pip / npm / git 等命令')
-          .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%')
-      .padding({ right: 44 })
-
-      Row() {
-        Text('启用远程 SSH')
-          .fontSize(15)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('sys.color.font_primary'))
-          .layoutWeight(1)
-
-        Toggle({ type: ToggleType.Switch, isOn: this.remoteEnabled })
-          .onChange((isOn: boolean) => {
-            this.remoteEnabled = isOn;
-          })
-      }
-      .width('100%')
-
-      if (this.remoteEnabled) {
-        Button('一键预填 HiSH 本地 Linux (127.0.0.1:2222)')
-          .width('100%')
-          .height(36)
-          .fontSize(13)
-          .backgroundColor('#f0fdf4')
-          .fontColor('#166534')
-          .border({ width: 1, color: '#bbf7d0' })
-          .borderRadius(10)
-          .onClick(() => {
-            this.remoteHost = '127.0.0.1';
-            this.remotePort = '2222';
-            this.remoteUser = 'root';
-            this.remoteWorkDir = '/root';
-            if (!this.remotePassword) {
-              this.remotePassword = 'swai123';
-            }
-            this.remoteTestResult = '';
-          })
-
-        Row({ space: 8 }) {
-          TextInput({ text: this.remoteHost, placeholder: 'Host / IP (如 127.0.0.1)' })
-            .fontSize(14)
-            .layoutWeight(1)
-            .onChange((v: string) => { this.remoteHost = v; })
-          TextInput({ text: this.remotePort, placeholder: '2222' })
-            .type(InputType.Number)
-            .fontSize(14)
-            .width(80)
-            .onChange((v: string) => { this.remotePort = v; })
-        }
-        .width('100%')
-
-        Row({ space: 8 }) {
-          TextInput({ text: this.remoteUser, placeholder: '用户名 (如 root)' })
-            .fontSize(14)
-            .layoutWeight(1)
-            .onChange((v: string) => { this.remoteUser = v; })
-          TextInput({ text: this.remoteWorkDir, placeholder: '工作目录 (如 /root)' })
-            .fontSize(14)
-            .layoutWeight(1)
-            .onChange((v: string) => { this.remoteWorkDir = v; })
-        }
-        .width('100%')
-
-        TextInput({ text: this.remotePassword, placeholder: 'SSH 密码 (如 swai123)' })
-          .type(InputType.Password)
-          .fontSize(14)
-          .width('100%')
-          .onChange((v: string) => { this.remotePassword = v; })
-
-        if (this.remoteTestResult.length > 0) {
-          Text(this.remoteTestResult)
-            .fontSize(12)
-            .fontColor(this.remoteTestResult.startsWith('连接成功') ? '#166534' : '#b91c1c')
-            .width('100%')
-            .maxLines(3)
-        }
-
-        Button(this.remoteTesting ? '正在测试 SSH 连接...' : '测试 SSH 连接')
-          .width('100%')
-          .height(40)
-          .fontSize(14)
-          .enabled(!this.remoteTesting)
-          .backgroundColor($r('sys.color.comp_background_tertiary'))
-          .fontColor($r('sys.color.font_primary'))
-          .borderRadius(12)
-          .onClick(() => {
-            this.testRemoteSsh();
-          })
-      }
-
-      Button('保存配置')
-        .width('100%')
-        .height(44)
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .borderRadius(12)
-        .onClick(() => {
-          this.saveRemoteSsh();
-        })
-    }
-    .width('100%')
-    .padding({ left: 20, right: 20, top: 16, bottom: 28 })
   }
 
   private isTabletOr2in1(): boolean {
@@ -323,6 +158,7 @@ export struct SideDrawer {
 
   aboutToAppear() {
     this.activePage = this.currentActivePage;
+    this.syncRemoteSshState();
   }
 
   onCurrentActivePageChange() {
@@ -334,6 +170,7 @@ export struct SideDrawer {
     if (this.isOpen) {
       hilog.info(0x3F00, 'SideDrawer', 'drawer opened, syncing activePage=%{public}s from currentActivePage=%{public}s', this.activePage, this.currentActivePage);
       this.activePage = this.currentActivePage;
+      this.syncRemoteSshState();
     } else {
       this.showKeepAliveMenu = false;
     }
@@ -922,7 +759,7 @@ export struct SideDrawer {
                     .fontColor($r('sys.color.font_primary'))
                     .maxLines(1)
 
-                  Text(this.remoteEnabled && this.remoteHost ? `${this.remoteHost}:${this.remotePort}` : '未启用 · 可连接 HiSH')
+                  Text(this.remoteSshSummaryText)
                     .fontSize(12)
                     .fontColor($r('sys.color.font_secondary'))
                     .maxLines(1)
@@ -933,10 +770,10 @@ export struct SideDrawer {
 
                 Row({ space: 5 }) {
                   Circle({ width: 6, height: 6 })
-                    .fill(this.remoteEnabled ? $r('sys.color.confirm') : $r('sys.color.icon_tertiary'))
-                  Text(this.remoteEnabled ? '已启用' : '未启用')
+                    .fill(this.remoteSshEnabledCount > 0 ? $r('sys.color.confirm') : $r('sys.color.icon_tertiary'))
+                  Text(this.remoteSshEnabledCount > 0 ? `${this.remoteSshEnabledCount} 台已启用` : '未启用')
                     .fontSize(12)
-                    .fontColor(this.remoteEnabled ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
+                    .fontColor(this.remoteSshEnabledCount > 0 ? $r('sys.color.font_secondary') : $r('sys.color.font_tertiary'))
                   SymbolGlyph($r('sys.symbol.chevron_right'))
                     .fontSize(18)
                     .fontColor([$r('sys.color.icon_tertiary')])
@@ -948,15 +785,11 @@ export struct SideDrawer {
               .padding({ left: 16, right: 14, top: 10, bottom: 10 })
               .alignItems(VerticalAlign.Center)
               .clickEffect({ level: ClickEffectLevel.LIGHT })
-              .bindSheet($$this.showRemoteSshSheet, this.RemoteSshSheet(), {
-                detents: [SheetSize.MEDIUM],
-                dragBar: true,
-                showClose: true
-              })
               .onClick(() => {
-                this.loadRemoteSshState();
-                this.remoteTestResult = '';
-                this.showRemoteSshSheet = true;
+                this.syncRemoteSshState();
+                if (this.onOpenRemoteSsh) {
+                  this.onOpenRemoteSsh();
+                }
               })
             }
             .width('100%')

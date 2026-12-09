@@ -34,6 +34,7 @@ import { BrowserHomeView } from '../browser/BrowserHomeView';
 import { BrowserFloatingPip } from '../browser/BrowserFloatingPip';
 import { SideDrawer } from '../components/SideDrawer';
 import { DeveloperDebugGuide } from '../components/DeveloperDebugGuide';
+import { RemoteSshPage, RemoteSshPageController } from '../components/RemoteSshPage';
 import { AboutPage } from '../components/AboutPage';
 import { BackgroundKeepAliveManager } from '../service/BackgroundKeepAliveManager';
 import { AppUpdateManager } from '../service/AppUpdateManager';
@@ -116,6 +117,8 @@ struct Index {
   @State private uidVerified: boolean = false;
   @State private uidInfo: string = '';
   @State private isDebugGuideOpen: boolean = false;
+  @State private isRemoteSshOpen: boolean = false;
+  private remoteSshController: RemoteSshPageController = new RemoteSshPageController();
   @State private isAboutOpen: boolean = false;
   @StorageProp('appUpdateShowBadge') @Watch('syncSettingsUpdateBadge') appUpdateShowBadge: boolean = false;
   @StorageProp('appForegroundTick') @Watch('onAppForegroundTick') appForegroundTick: number = 0;
@@ -767,6 +770,12 @@ struct Index {
     }
     if (this.isAboutOpen) {
       this.isAboutOpen = false;
+      return true;
+    }
+    if (this.isRemoteSshOpen) {
+      if (!this.remoteSshController.handleBackPress()) {
+        this.isRemoteSshOpen = false;
+      }
       return true;
     }
     if (this.isDebugGuideOpen) {
@@ -2058,6 +2067,9 @@ struct Index {
           this.runDeferredInit();
           this.isDebugGuideOpen = true;
         },
+        onOpenRemoteSsh: () => {
+          this.isRemoteSshOpen = true;
+        },
         onOpenAbout: () => {
           this.isAboutOpen = true;
         }
@@ -2098,7 +2110,16 @@ struct Index {
         }
       })
 
-      // 6. About Swai & Update Center (Mika-inspired 3-tier update experience)
+      // 6. Remote SSH Multi-Host Manager (Full-Screen Page)
+      RemoteSshPage({
+        isOpen: this.isRemoteSshOpen,
+        controller: this.remoteSshController,
+        onClose: () => {
+          this.isRemoteSshOpen = false;
+        }
+      })
+
+      // 7. About Swai & Update Center (Mika-inspired 3-tier update experience)
       AboutPage({
         isOpen: this.isAboutOpen,
         debugSummaryText: getDebugPhaseSummary(this.connected ? 'connected' : this.debugPhase, this.debugPort).headerText,

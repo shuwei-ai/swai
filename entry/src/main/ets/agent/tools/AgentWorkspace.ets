@@ -20,7 +20,7 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.2.3-alpha.4';
 const DSH_ARCHIVE_STAMP: string = '0.2.3-alpha.4-slim1-bundle2';
-const DSH_PATCH_STAMP: string = '0.2.3-alpha.4-perf31';
+const DSH_PATCH_STAMP: string = '0.2.3-alpha.4-perf32';
 const PUBLIC_STORAGE_PERMISSIONS: Permissions[] = [
   'ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY',
   'ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'

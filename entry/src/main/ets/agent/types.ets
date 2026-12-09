@@ -70,6 +70,9 @@ export interface ToolResult {
 }
 
 export interface RemoteServerConfig {
+  id: string;
+  name: string;
+  description: string;
   enabled: boolean;
   host: string;
   port: number;
@@ -78,4 +81,15 @@ export interface RemoteServerConfig {
   privateKeyPem: string;
   defaultWorkDir: string;
   expectedFingerprint: string;
+}
+
+export interface RemoteSshStoreState {
+  servers: RemoteServerConfig[];
+  defaultServerId: string;
+}
+
+export interface RemoteServerResolution {
+  server: RemoteServerConfig | null;
+  error: string;
+  ambiguousMatches?: RemoteServerConfig[];
 }

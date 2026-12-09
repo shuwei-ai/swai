@@ -375,6 +375,7 @@ async function runTests() {
     assert.ok(promptSections[0].text().includes('hmos_service'));
     assert.ok(promptSections[0].text().includes('hmos-calendar'));
     assert.ok(promptSections[0].text().includes('hmos-files'));
+    assert.ok(promptSections[0].text().includes('remote_bash({ action: "list" })'));
 
     // Verify ui schema updates
     const uiTool = registered.get('ui');
@@ -471,6 +472,27 @@ async function runTests() {
     assert.ok(missingBoth.text.startsWith('Error:'));
     const pathExec = await codeTool.execute({ path: 'demo.py' }, {});
     assert.equal(pathExec.text, 'mock-ok:offline_code');
+
+    // Verify remote_bash supports multi-host action/server routing without forcing command on list/test
+    const remoteTool = registered.get('remote_bash');
+    for (const key of ['action', 'server', 'command', 'work_dir', 'timeout_seconds']) {
+      assert.ok(key in remoteTool.parameters.properties, `remote_bash missing parameter: ${key}`);
+    }
+    for (const act of ['exec', 'list', 'test']) {
+      assert.ok(remoteTool.parameters.properties.action.enum.includes(act), `remote_bash missing action: ${act}`);
+    }
+    assert.ok(
+      !(remoteTool.parameters.required || []).includes('command'),
+      'remote_bash should not unconditionally require command in schema so action="list" works'
+    );
+    const missingCmd = await remoteTool.execute({ action: 'exec' }, {});
+    assert.ok(missingCmd.text.startsWith('Error:'), 'remote_bash exec without command should fail fast');
+    const listSsh = await remoteTool.execute({ action: 'list' }, {});
+    assert.equal(listSsh.text, 'mock-ok:remote_bash');
+    const testSsh = await remoteTool.execute({ action: 'test', server: 'HiSH' }, {});
+    assert.equal(testSsh.text, 'mock-ok:remote_bash');
+    const execSsh = await remoteTool.execute({ server: 'GPU-L20', command: 'nvidia-smi' }, {});
+    assert.equal(execSsh.text, 'mock-ok:remote_bash');
 
     // Verify wechat_render_article lazy-loads formatter cleanly
     const wechatRenderTool = registered.get('wechat_render_article');
