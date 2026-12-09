@@ -12,7 +12,6 @@
 #include "dsh_state.h"
 
 #include <atomic>
-#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -52,24 +51,11 @@ public:
     bool IsRunning() const;
     DshHostSnapshot GetSnapshot();
 
-    // Event notification callback (e.g. for NAPI threadsafe callbacks)
-    using EventCallback = std::function<void(const std::string& kind, const std::string& payload)>;
-    void SetEventCallback(EventCallback cb) {
-        event_cb_ = std::move(cb);
-    }
-
-    void NotifyEvent(const std::string& kind, const std::string& payload) {
-        if (event_cb_) {
-            event_cb_(kind, payload);
-        }
-    }
-
 private:
     DshHost() = default;
     ~DshHost() { Stop(); }
 
     void StatusWatcherThread();
-    void ProcessLine(const std::string& stream, const std::string& line);
     void StartToolBridgeServer();
     void StopToolBridgeServer();
     void HandleToolHttpRequest(int client_fd);
@@ -81,7 +67,6 @@ private:
     std::thread tool_server_thread_;
     std::atomic<bool> tool_server_running_{false};
     int tool_server_fd_{-1};
-    EventCallback event_cb_;
     DshHostOptions current_options_;
 };
 

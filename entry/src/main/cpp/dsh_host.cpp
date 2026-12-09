@@ -240,7 +240,6 @@ bool DshHost::Start(const DshHostOptions& options, std::string& errOut) {
             std::string msg = dl_err ? dl_err : "Failed to load libnode.so";
             OH_LOG_Print(LOG_APP, LOG_ERROR, 0xD051, "DSHHost", "dlopen failed: %{public}s", msg.c_str());
             DshState::GetInstance().SetError("ERR_DLOPEN_LIBNODE", msg);
-            NotifyEvent("status", "{\"phase\":\"error\",\"errorCode\":\"ERR_DLOPEN_LIBNODE\",\"errorMessage\":\"" + msg + "\"}");
             is_running_.store(false);
             return;
         }
@@ -255,7 +254,6 @@ bool DshHost::Start(const DshHostOptions& options, std::string& errOut) {
             std::string msg = dl_err ? dl_err : "Failed to find node::Start symbol";
             OH_LOG_Print(LOG_APP, LOG_ERROR, 0xD051, "DSHHost", "dlsym failed: %{public}s", msg.c_str());
             DshState::GetInstance().SetError("ERR_NODE_SYMBOL", msg);
-            NotifyEvent("status", "{\"phase\":\"error\",\"errorCode\":\"ERR_NODE_SYMBOL\",\"errorMessage\":\"" + msg + "\"}");
             is_running_.store(false);
             return;
         }
@@ -1444,10 +1442,8 @@ bool DshHost::Start(const DshHostOptions& options, std::string& errOut) {
 
         is_running_.store(false);
         DshState::GetInstance().SetExited(code);
-        NotifyEvent("status", "{\"phase\":\"exited\",\"exitCode\":" + std::to_string(code) + "}");
     });
 
-    NotifyEvent("status", "{\"phase\":\"starting\"}");
     return true;
 }
 
@@ -1469,7 +1465,6 @@ void DshHost::Stop() {
     }
 
     DshState::GetInstance().SetExited(0);
-    NotifyEvent("status", "{\"phase\":\"exited\",\"exitCode\":0}");
 }
 
 bool DshHost::IsRunning() const {
@@ -1505,7 +1500,6 @@ void DshHost::StatusWatcherThread() {
                         std::string token = content.substr(t_pos + 9, t_end - (t_pos + 9));
                         if (port > 0 && !token.empty()) {
                             DshState::GetInstance().SetReady(port, base_url, token);
-                            NotifyEvent("ready", content);
                             is_running = true;
                         }
                     }
@@ -1514,49 +1508,6 @@ void DshHost::StatusWatcherThread() {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(is_running ? 2000 : 150));
     }
-}
-
-void DshHost::ProcessLine(const std::string& stream, const std::string& line) {
-    // Filter out high-frequency ArkWeb/Chromium noise from stdout/stderr
-    if (line.find("ExternalBeginFrameSourceOHOS") != std::string::npos ||
-        line.find("ThrottleRatio") != std::string::npos ||
-        line.find("DVsyncController") != std::string::npos ||
-        line.find("kDefaultPassthroughCommandDecoder") != std::string::npos ||
-        line.find("CefCookieManagerImpl") != std::string::npos ||
-        line.find("ResReporter") != std::string::npos ||
-        line.find("PRPPreload") != std::string::npos ||
-        line.find("SetVsyncEnabled") != std::string::npos ||
-        line.find("BlankScreenDetector") != std::string::npos) {
-        return;
-    }
-
-    OH_LOG_Print(LOG_APP, LOG_INFO, 0x3201, "DSHNode", "[%{public}s] %{public}s", stream.c_str(), line.c_str());
-
-    // Look for DSH ready line pattern:
-    // "dsh web: http://127.0.0.1:38927/?token=..." or "http://127.0.0.1:PORT/?token=TOKEN"
-    const std::string web_prefix = "http://127.0.0.1:";
-    size_t prefix_pos = line.find(web_prefix);
-    if (prefix_pos != std::string::npos) {
-        size_t port_start = prefix_pos + web_prefix.size();
-        size_t token_marker = line.find("/?token=", port_start);
-        if (token_marker != std::string::npos) {
-            std::string port_str = line.substr(port_start, token_marker - port_start);
-            int port = std::atoi(port_str.c_str());
-            size_t token_start = token_marker + 8;
-            size_t token_end = line.find_first_of(" \t\r\n", token_start);
-            std::string token = line.substr(token_start, token_end == std::string::npos ? std::string::npos : token_end - token_start);
-
-            if (port > 0 && !token.empty()) {
-                std::string base_url = "http://127.0.0.1:" + std::to_string(port);
-                DshState::GetInstance().SetReady(port, base_url, token);
-                std::string ready_json = "{\"phase\":\"running\",\"port\":" + std::to_string(port) +
-                                         ",\"baseUrl\":\"" + base_url + "\",\"token\":\"" + token + "\"}";
-                NotifyEvent("ready", ready_json);
-            }
-        }
-    }
-
-    NotifyEvent("log", "{\"stream\":\"" + stream + "\",\"line\":\"" + line + "\"}");
 }
 
 static std::string ToolJsonEscape(const std::string& s) {
@@ -1971,7 +1922,6 @@ void DshHost::HandleToolHttpRequest(int cfd) {
         bool ok = ParseHostReadyBodyJson(body, r_port, r_base_url, r_token);
         if (ok) {
             swshell::DshState::GetInstance().SetReady(r_port, r_base_url, r_token);
-            NotifyEvent("ready", body);
             OH_LOG_Print(LOG_APP, LOG_INFO, 0x3201, "DSHHost",
                          "Fast ready notification received: port=%{public}d", r_port);
         }
