@@ -30,6 +30,9 @@ build-profile.json5.local
 # OS
 .DS_Store
 Thumbs.db
+*.swp
+*.bak
+*~
 
 # Temporary & Local Agent State
 .wechat-agent/
