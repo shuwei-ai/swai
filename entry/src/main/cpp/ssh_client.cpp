@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <netdb.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sstream>
 #include <string>
@@ -309,6 +310,31 @@ class SshSocket {
 public:
     ~SshSocket() { Close(); }
 
+    static void ConfigureKeepAlive(int sockFd)
+    {
+        if (sockFd < 0) {
+            return;
+        }
+        int keepAlive = 1;
+        setsockopt(sockFd, SOL_SOCKET, SO_KEEPALIVE, &keepAlive, sizeof(keepAlive));
+#ifdef TCP_KEEPIDLE
+        int idleSec = 15;
+        setsockopt(sockFd, IPPROTO_TCP, TCP_KEEPIDLE, &idleSec, sizeof(idleSec));
+#endif
+#ifdef TCP_KEEPINTVL
+        int intervalSec = 5;
+        setsockopt(sockFd, IPPROTO_TCP, TCP_KEEPINTVL, &intervalSec, sizeof(intervalSec));
+#endif
+#ifdef TCP_KEEPCNT
+        int cnt = 3;
+        setsockopt(sockFd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
+#endif
+#ifdef TCP_NODELAY
+        int noDelay = 1;
+        setsockopt(sockFd, IPPROTO_TCP, TCP_NODELAY, &noDelay, sizeof(noDelay));
+#endif
+    }
+
     bool Connect(const std::string &host, int port, int timeoutSec, std::string &outError)
     {
         struct addrinfo hints {};
@@ -336,6 +362,7 @@ public:
 
             int rc = ::connect(s, rp->ai_addr, rp->ai_addrlen);
             if (rc == 0) {
+                ConfigureKeepAlive(s);
                 fd_ = s;
                 break;
             }
@@ -354,6 +381,7 @@ public:
                     socklen_t len = sizeof(soErr);
                     getsockopt(s, SOL_SOCKET, SO_ERROR, &soErr, &len);
                     if (soErr == 0) {
+                        ConfigureKeepAlive(s);
                         fd_ = s;
                         break;
                     }

@@ -17,6 +17,17 @@ import {
   ToolResult
 } from '../types';
 
+const BASE64_ALPHABET: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const CHUNK_CHAR_LIMIT: number = 1536;
+const LARGE_COMMAND_CHAR_THRESHOLD: number = 1800;
+const MAX_TRANSIENT_RETRIES: number = 2;
+
+interface ParsedHeredocWrite {
+  targetPath: string;
+  content: string;
+  append: boolean;
+}
+
 export type RemoteSshRunner = (req: SshExecNativeRequest) => Promise<SshExecNativeResult>;
 
 interface SanitizedServerSummary {
@@ -49,7 +60,7 @@ export class RemoteBashTool {
     const props: Record<string, ToolProperty> = {
       'action': new ToolProperty(
         'string',
-        'Action to perform: "exec" (default, run a shell command on a target SSH server), "list" (list all configured SSH servers without exposing secrets), or "test" (check SSH connectivity for one target or all enabled servers).'
+        'Action to perform: "exec" (default, run a shell command on a target SSH server; automatically chunks large/special-character file writes), "write_file" (safely write or append text/files via Base64 chunks with byte verification), "list" (list all configured SSH servers without exposing secrets), or "test" (check SSH connectivity for one target or all enabled servers).'
       ),
       'server': new ToolProperty(
         'string',
@@ -57,7 +68,19 @@ export class RemoteBashTool {
       ),
       'command': new ToolProperty(
         'string',
-        'The shell command to execute on the target remote SSH server (required when action="exec"; supports python3, node, npm, git, compilers, etc.).'
+        'The shell command to execute on the target remote SSH server (required when action="exec"; supports python3, node, npm, git, compilers, etc.). Keep single commands concise; use write_file or chunked writes for long multi-line text with special characters.'
+      ),
+      'path': new ToolProperty(
+        'string',
+        'Target file path on the remote server (required when action="write_file").'
+      ),
+      'content': new ToolProperty(
+        'string',
+        'Text content to write or append to the target file (used when action="write_file").'
+      ),
+      'append': new ToolProperty(
+        'boolean',
+        'When action="write_file", set to true to append content instead of overwriting (default: false).'
       ),
       'work_dir': new ToolProperty(
         'string',
@@ -71,7 +94,7 @@ export class RemoteBashTool {
     const params = new ToolParameters(props, []);
     const func = new ToolFunctionDefinition(
       'remote_bash',
-      'Query configured SSH servers (action="list"), test connectivity (action="test"), or execute commands on a specific or default remote Linux/macOS SSH server (action="exec", default) over native SSH-2.0. Supports concurrent multi-host execution.',
+      'Query configured SSH servers (action="list"), test connectivity (action="test"), safely write long/special-character files via chunked Base64 (action="write_file"), or execute commands on a remote Linux/macOS SSH server (action="exec", default) over native SSH-2.0.',
       params
     );
     return new ToolDefinition(func);
@@ -90,6 +113,233 @@ export class RemoteBashTool {
       return 300;
     }
     return rounded;
+  }
+
+  static escapeSingleQuotes(raw: string): string {
+    return raw.replace(/'/g, "'\\''");
+  }
+
+  static encodeUtf8Base64(text: string): string {
+    const bytes: number[] = [];
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else if (code < 0x800) {
+        bytes.push(0xc0 | (code >> 6));
+        bytes.push(0x80 | (code & 0x3f));
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+        const next = text.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          const cp = 0x10000 + (((code - 0xd800) << 10) | (next - 0xdc00));
+          i += 1;
+          bytes.push(0xf0 | (cp >> 18));
+          bytes.push(0x80 | ((cp >> 12) & 0x3f));
+          bytes.push(0x80 | ((cp >> 6) & 0x3f));
+          bytes.push(0x80 | (cp & 0x3f));
+          continue;
+        }
+        bytes.push(0xe0 | (code >> 12));
+        bytes.push(0x80 | ((code >> 6) & 0x3f));
+        bytes.push(0x80 | (code & 0x3f));
+      } else {
+        bytes.push(0xe0 | (code >> 12));
+        bytes.push(0x80 | ((code >> 6) & 0x3f));
+        bytes.push(0x80 | (code & 0x3f));
+      }
+    }
+
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 3) {
+      const b0 = bytes[i];
+      const hasB1 = i + 1 < bytes.length;
+      const hasB2 = i + 2 < bytes.length;
+      const b1 = hasB1 ? bytes[i + 1] : 0;
+      const b2 = hasB2 ? bytes[i + 2] : 0;
+      const triple = (b0 << 16) | (b1 << 8) | b2;
+      out += BASE64_ALPHABET.charAt((triple >> 18) & 0x3f);
+      out += BASE64_ALPHABET.charAt((triple >> 12) & 0x3f);
+      out += hasB1 ? BASE64_ALPHABET.charAt((triple >> 6) & 0x3f) : '=';
+      out += hasB2 ? BASE64_ALPHABET.charAt(triple & 0x3f) : '=';
+    }
+    return out;
+  }
+
+  static splitIntoChunks(raw: string, chunkSize: number = CHUNK_CHAR_LIMIT): string[] {
+    const safeSize = chunkSize > 128 ? chunkSize : CHUNK_CHAR_LIMIT;
+    if (raw.length === 0) {
+      return [''];
+    }
+    const chunks: string[] = [];
+    for (let i = 0; i < raw.length; i += safeSize) {
+      chunks.push(raw.slice(i, i + safeSize));
+    }
+    return chunks;
+  }
+
+  static hasRiskyShellChars(text: string): boolean {
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charAt(i);
+      if (ch === '`' || ch === '$' || ch === '\\' || ch === '\n' || ch === '\r') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static parseHeredocWriteCommand(command: string): ParsedHeredocWrite | null {
+    const trimmed = command.trimStart();
+    // Match optional prefix like "mkdir -p dir && cat <<'EOF' > path" or "cat <<EOF > path"
+    const match = /^(?:[^\n]*&&\s*)?cat\s+<<\s*['"]?([A-Za-z0-9_.-]+)['"]?\s*(>>?)\s*([^\s;&|]+)\s*\r?\n([\s\S]*?)\r?\n\1\s*$/m.exec(trimmed);
+    if (!match) {
+      return null;
+    }
+    const op = match[2];
+    const targetPath = match[3].trim();
+    const body = match[4];
+    if (!targetPath || targetPath.indexOf('$') >= 0 || targetPath.indexOf('`') >= 0) {
+      return null;
+    }
+    return {
+      targetPath: targetPath,
+      content: body,
+      append: op === '>>'
+    };
+  }
+
+  static isTransientDisconnectError(errMsg: string): boolean {
+    const lower = (errMsg ?? '').toLowerCase();
+    return (
+      lower.indexOf('closed ssh connection unexpectedly') >= 0 ||
+      lower.indexOf('connection reset') >= 0 ||
+      lower.indexOf('broken pipe') >= 0 ||
+      lower.indexOf('socket recv error') >= 0 ||
+      lower.indexOf('socket send error') >= 0
+    );
+  }
+
+  private static async runSingleSshCommand(
+    cfg: RemoteServerConfig,
+    port: number,
+    command: string,
+    timeoutSeconds: number,
+    allowTransientRetry: boolean
+  ): Promise<SshExecNativeResult> {
+    const runner: RemoteSshRunner = RemoteBashTool.customRunner ?? sshExecNative;
+    const req: SshExecNativeRequest = {
+      host: cfg.host.trim(),
+      port: port,
+      username: cfg.username.trim(),
+      password: cfg.password,
+      privateKeyPem: cfg.privateKeyPem,
+      command: command,
+      expectedFingerprint: (cfg.expectedFingerprint ?? '').trim(),
+      timeoutSeconds: timeoutSeconds
+    };
+
+    let lastRes = await runner(req);
+    if (!allowTransientRetry || lastRes.ok) {
+      return lastRes;
+    }
+
+    for (let attempt = 1; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+      if (!RemoteBashTool.isTransientDisconnectError(lastRes.error)) {
+        break;
+      }
+      await new Promise<void>((resolve) => {
+        setTimeout(() => resolve(), attempt * 350);
+      });
+      lastRes = await runner(req);
+      if (lastRes.ok) {
+        break;
+      }
+    }
+    return lastRes;
+  }
+
+  private static async writeFileInChunks(
+    cfg: RemoteServerConfig,
+    port: number,
+    targetPath: string,
+    content: string,
+    append: boolean,
+    workDir: string,
+    timeoutSeconds: number
+  ): Promise<{ ok: boolean; exitCode: number; output: string; stderrOutput: string; error: string; hostFingerprint: string }> {
+    const safePath = RemoteBashTool.escapeSingleQuotes(targetPath.trim());
+    const dirMatch = /^(.*)\/[^/]+$/.exec(targetPath.trim());
+    const parentDir = dirMatch && dirMatch[1].length > 0 ? RemoteBashTool.escapeSingleQuotes(dirMatch[1]) : '';
+
+    if (!append) {
+      const initCmd = parentDir.length > 0
+        ? `mkdir -p '${parentDir}' && : > '${safePath}'`
+        : `: > '${safePath}'`;
+      const initWrapped = RemoteBashTool.wrapCommandWithWorkDir(initCmd, workDir);
+      const initRes = await RemoteBashTool.runSingleSshCommand(cfg, port, initWrapped, timeoutSeconds, true);
+      if (!initRes.ok) {
+        return {
+          ok: false,
+          exitCode: initRes.exitCode,
+          output: initRes.output,
+          stderrOutput: initRes.stderrOutput,
+          error: initRes.error.length > 0 ? initRes.error : 'Failed to initialize target file',
+          hostFingerprint: initRes.hostFingerprint
+        };
+      }
+    } else if (parentDir.length > 0) {
+      const mkdirWrapped = RemoteBashTool.wrapCommandWithWorkDir(`mkdir -p '${parentDir}'`, workDir);
+      const mkdirRes = await RemoteBashTool.runSingleSshCommand(cfg, port, mkdirWrapped, timeoutSeconds, true);
+      if (!mkdirRes.ok) {
+        return {
+          ok: false,
+          exitCode: mkdirRes.exitCode,
+          output: mkdirRes.output,
+          stderrOutput: mkdirRes.stderrOutput,
+          error: mkdirRes.error.length > 0 ? mkdirRes.error : 'Failed to create parent directory',
+          hostFingerprint: mkdirRes.hostFingerprint
+        };
+      }
+    }
+
+    const chunks = RemoteBashTool.splitIntoChunks(content, CHUNK_CHAR_LIMIT);
+    let lastFingerprint = '';
+    for (let i = 0; i < chunks.length; i++) {
+      const b64 = RemoteBashTool.encodeUtf8Base64(chunks[i]);
+      const appendCmd = `printf '%s' '${b64}' | base64 -d >> '${safePath}'`;
+      const wrapped = RemoteBashTool.wrapCommandWithWorkDir(appendCmd, workDir);
+      const chunkRes = await RemoteBashTool.runSingleSshCommand(cfg, port, wrapped, timeoutSeconds, true);
+      if (chunkRes.hostFingerprint.length > 0) {
+        lastFingerprint = chunkRes.hostFingerprint;
+      }
+      if (!chunkRes.ok) {
+        const errDetail = chunkRes.error.length > 0 ? chunkRes.error : `exit code ${chunkRes.exitCode}`;
+        return {
+          ok: false,
+          exitCode: chunkRes.exitCode,
+          output: chunkRes.output,
+          stderrOutput: chunkRes.stderrOutput,
+          error: `Chunk ${i + 1}/${chunks.length} failed on "${targetPath}": ${errDetail}`,
+          hostFingerprint: lastFingerprint
+        };
+      }
+    }
+
+    const verifyCmd = `wc -c < '${safePath}'`;
+    const verifyWrapped = RemoteBashTool.wrapCommandWithWorkDir(verifyCmd, workDir);
+    const verifyRes = await RemoteBashTool.runSingleSshCommand(cfg, port, verifyWrapped, timeoutSeconds, true);
+    if (verifyRes.hostFingerprint.length > 0) {
+      lastFingerprint = verifyRes.hostFingerprint;
+    }
+    const byteCount = (verifyRes.output ?? '').trim();
+    const summary = `Wrote ${targetPath} (${chunks.length} chunk(s), total bytes: ${byteCount || 'unknown'})`;
+    return {
+      ok: verifyRes.ok,
+      exitCode: verifyRes.ok ? 0 : verifyRes.exitCode,
+      output: summary,
+      stderrOutput: verifyRes.stderrOutput,
+      error: verifyRes.ok ? '' : (verifyRes.error.length > 0 ? verifyRes.error : 'File byte-count verification failed'),
+      hostFingerprint: lastFingerprint
+    };
   }
 
   static wrapCommandWithWorkDir(command: string, workDir: string): string {
@@ -380,23 +630,12 @@ export class RemoteBashTool {
       return await RemoteBashTool.handleTestAction(toolCallId, selector, testTimeout);
     }
 
-    if (action !== 'exec') {
+    if (action !== 'exec' && action !== 'write_file') {
       return {
         toolCallId: toolCallId,
         toolName: 'remote_bash',
         output: '',
-        error: `Unsupported remote_bash action "${action}". Supported actions: "exec", "list", "test".`,
-        isError: true
-      };
-    }
-
-    const command = typeof args['command'] === 'string' ? (args['command'] as string) : '';
-    if (command.trim().length === 0) {
-      return {
-        toolCallId: toolCallId,
-        toolName: 'remote_bash',
-        output: '',
-        error: 'Parameter "command" cannot be empty when action="exec". Use action="list" to inspect configured SSH servers.',
+        error: `Unsupported remote_bash action "${action}". Supported actions: "exec", "write_file", "list", "test".`,
         isError: true
       };
     }
@@ -426,22 +665,116 @@ export class RemoteBashTool {
 
     const argWorkDir = typeof args['work_dir'] === 'string' ? (args['work_dir'] as string).trim() : '';
     const effectiveWorkDir = argWorkDir.length > 0 ? argWorkDir : cfg.defaultWorkDir;
-    const finalCommand = RemoteBashTool.wrapCommandWithWorkDir(command, effectiveWorkDir);
     const timeoutSeconds = RemoteBashTool.clampTimeoutSeconds(args['timeout_seconds'] as number | undefined, 30);
     const effectivePort = cfg.port > 0 && cfg.port <= 65535 ? cfg.port : 22;
 
+    if (action === 'write_file') {
+      const targetPath = typeof args['path'] === 'string' ? (args['path'] as string).trim() : '';
+      const fileContent = typeof args['content'] === 'string' ? (args['content'] as string) : '';
+      const append = args['append'] === true;
+      if (targetPath.length === 0) {
+        return {
+          toolCallId: toolCallId,
+          toolName: 'remote_bash',
+          output: '',
+          error: 'Parameter "path" cannot be empty when action="write_file".',
+          isError: true
+        };
+      }
+      try {
+        const writeRes = await RemoteBashTool.writeFileInChunks(
+          cfg,
+          effectivePort,
+          targetPath,
+          fileContent,
+          append,
+          effectiveWorkDir,
+          timeoutSeconds
+        );
+        const formatted = RemoteBashTool.formatRemoteResult(
+          cfg.host.trim(),
+          effectivePort,
+          writeRes,
+          cfg.name,
+          cfg.id
+        );
+        return {
+          toolCallId: toolCallId,
+          toolName: 'remote_bash',
+          output: formatted,
+          error: writeRes.ok ? '' : writeRes.error,
+          isError: !writeRes.ok
+        };
+      } catch (err) {
+        return {
+          toolCallId: toolCallId,
+          toolName: 'remote_bash',
+          output: '',
+          error: `SSH write_file error on "${cfg.name}": ${err}`,
+          isError: true
+        };
+      }
+    }
+
+    const command = typeof args['command'] === 'string' ? (args['command'] as string) : '';
+    if (command.trim().length === 0) {
+      return {
+        toolCallId: toolCallId,
+        toolName: 'remote_bash',
+        output: '',
+        error: 'Parameter "command" cannot be empty when action="exec". Use action="list" to inspect configured SSH servers.',
+        isError: true
+      };
+    }
+
+    const heredocParsed = RemoteBashTool.parseHeredocWriteCommand(command);
+    if (heredocParsed !== null && (heredocParsed.content.length >= CHUNK_CHAR_LIMIT || RemoteBashTool.hasRiskyShellChars(heredocParsed.content))) {
+      try {
+        const writeRes = await RemoteBashTool.writeFileInChunks(
+          cfg,
+          effectivePort,
+          heredocParsed.targetPath,
+          heredocParsed.content,
+          heredocParsed.append,
+          effectiveWorkDir,
+          timeoutSeconds
+        );
+        const formatted = RemoteBashTool.formatRemoteResult(
+          cfg.host.trim(),
+          effectivePort,
+          writeRes,
+          cfg.name,
+          cfg.id
+        );
+        return {
+          toolCallId: toolCallId,
+          toolName: 'remote_bash',
+          output: formatted,
+          error: writeRes.ok ? '' : writeRes.error,
+          isError: !writeRes.ok
+        };
+      } catch (err) {
+        return {
+          toolCallId: toolCallId,
+          toolName: 'remote_bash',
+          output: '',
+          error: `SSH chunked write error on "${cfg.name}": ${err}`,
+          isError: true
+        };
+      }
+    }
+
+    const finalCommand = RemoteBashTool.wrapCommandWithWorkDir(command, effectiveWorkDir);
+    const shouldRetryTransient = command.length < LARGE_COMMAND_CHAR_THRESHOLD && !RemoteBashTool.hasRiskyShellChars(command);
+
     try {
-      const runner: RemoteSshRunner = RemoteBashTool.customRunner ?? sshExecNative;
-      const sshRes = await runner({
-        host: cfg.host.trim(),
-        port: effectivePort,
-        username: cfg.username.trim(),
-        password: cfg.password,
-        privateKeyPem: cfg.privateKeyPem,
-        command: finalCommand,
-        expectedFingerprint: (cfg.expectedFingerprint ?? '').trim(),
-        timeoutSeconds: timeoutSeconds
-      });
+      const sshRes = await RemoteBashTool.runSingleSshCommand(
+        cfg,
+        effectivePort,
+        finalCommand,
+        timeoutSeconds,
+        shouldRetryTransient
+      );
 
       const formatted = RemoteBashTool.formatRemoteResult(
         cfg.host.trim(),

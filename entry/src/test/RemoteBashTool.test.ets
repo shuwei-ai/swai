@@ -283,5 +283,154 @@ export default function remoteBashToolTest() {
       store.setRemoteServersMemory([], '');
       done();
     });
+
+    it('RemoteBashTool_write_file_action_chunks_base64_and_verifies_bytes', 0, async (done: () => void) => {
+      const store = AgentConfigStore.getInstance();
+      store.setRemoteServersMemory([
+        makeServer('srv_hish', 'HiSH', '127.0.0.1', 2222, 'root', 'pw1', true, '/opt/GemBridge')
+      ], 'srv_hish');
+
+      const longSpecialContent = [
+        '# Deploy README',
+        '```text',
+        '┌──────────────┐  $HOME / `backtick` / \\slash\\',
+        '│ 中文测试段落 │',
+        '└──────────────┘',
+        '```',
+        'A'.repeat(2400)
+      ].join('\n');
+
+      const commands: string[] = [];
+      RemoteBashTool.setCustomRunner(async (req: SshExecNativeRequest): Promise<SshExecNativeResult> => {
+        commands.push(req.command);
+        if (req.command.indexOf('wc -c') >= 0) {
+          return {
+            ok: true,
+            exitCode: 0,
+            output: '2518',
+            stderrOutput: '',
+            error: '',
+            hostFingerprint: 'SHA256:chunkfp'
+          };
+        }
+        return {
+          ok: true,
+          exitCode: 0,
+          output: '',
+          stderrOutput: '',
+          error: '',
+          hostFingerprint: 'SHA256:chunkfp'
+        };
+      });
+
+      const res = await RemoteBashTool.execute('call-write-file', {
+        'action': 'write_file',
+        'path': 'deploy/README.md',
+        'content': longSpecialContent
+      });
+
+      expect(res.isError).assertFalse();
+      expect(res.output).assertContain('Wrote deploy/README.md');
+      expect(res.output).assertContain('total bytes: 2518');
+
+      let base64ChunkCmds = 0;
+      for (let i = 0; i < commands.length; i++) {
+        if (commands[i].indexOf('| base64 -d >>') >= 0) {
+          base64ChunkCmds += 1;
+          expect(commands[i].indexOf(longSpecialContent) < 0).assertTrue();
+        }
+      }
+      expect(base64ChunkCmds >= 2).assertTrue();
+      expect(commands[0].indexOf('mkdir -p') >= 0).assertTrue();
+      expect(commands[commands.length - 1].indexOf('wc -c') >= 0).assertTrue();
+
+      RemoteBashTool.setCustomRunner(null);
+      store.setRemoteServersMemory([], '');
+      done();
+    });
+
+    it('RemoteBashTool_exec_auto_chunks_heredoc_with_special_chars', 0, async (done: () => void) => {
+      const store = AgentConfigStore.getInstance();
+      store.setRemoteServersMemory([
+        makeServer('srv_hish', 'HiSH', '127.0.0.1', 2222, 'root', 'pw1', true, '/opt/GemBridge')
+      ], 'srv_hish');
+
+      const heredocCmd = [
+        "cat <<'EOF' > deploy/README.md",
+        '# Title with `backtick` and $VAR',
+        '┌──────┐',
+        '│ 节点 │',
+        '└──────┘',
+        'EOF'
+      ].join('\n');
+
+      const commands: string[] = [];
+      RemoteBashTool.setCustomRunner(async (req: SshExecNativeRequest): Promise<SshExecNativeResult> => {
+        commands.push(req.command);
+        return {
+          ok: true,
+          exitCode: 0,
+          output: req.command.indexOf('wc -c') >= 0 ? '74' : '',
+          stderrOutput: '',
+          error: '',
+          hostFingerprint: 'SHA256:hdok'
+        };
+      });
+
+      const res = await RemoteBashTool.execute('call-heredoc', {
+        'command': heredocCmd
+      });
+
+      expect(res.isError).assertFalse();
+      expect(res.output).assertContain('Wrote deploy/README.md');
+      expect(commands.some((c: string) => c.indexOf('base64 -d >>') >= 0)).assertTrue();
+      expect(commands.some((c: string) => c.indexOf("cat <<'EOF'") >= 0)).assertFalse();
+
+      RemoteBashTool.setCustomRunner(null);
+      store.setRemoteServersMemory([], '');
+      done();
+    });
+
+    it('RemoteBashTool_retries_transient_disconnect_on_short_safe_command', 0, async (done: () => void) => {
+      const store = AgentConfigStore.getInstance();
+      store.setRemoteServersMemory([
+        makeServer('srv_hish', 'HiSH', '127.0.0.1', 2222, 'root', 'pw1', true, '/root')
+      ], 'srv_hish');
+
+      let attempts = 0;
+      RemoteBashTool.setCustomRunner(async (_req: SshExecNativeRequest): Promise<SshExecNativeResult> => {
+        attempts += 1;
+        if (attempts === 1) {
+          return {
+            ok: false,
+            exitCode: -1,
+            output: '',
+            stderrOutput: '',
+            error: 'Remote host closed SSH connection unexpectedly',
+            hostFingerprint: ''
+          };
+        }
+        return {
+          ok: true,
+          exitCode: 0,
+          output: 'recovered-ok',
+          stderrOutput: '',
+          error: '',
+          hostFingerprint: 'SHA256:rec'
+        };
+      });
+
+      const res = await RemoteBashTool.execute('call-retry', {
+        'command': 'pwd'
+      });
+
+      expect(attempts).assertEqual(2);
+      expect(res.isError).assertFalse();
+      expect(res.output).assertContain('recovered-ok');
+
+      RemoteBashTool.setCustomRunner(null);
+      store.setRemoteServersMemory([], '');
+      done();
+    });
   });
 }
