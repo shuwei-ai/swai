@@ -1116,10 +1116,34 @@ export class ThinkingCapsuleManager {
     this.scheduleSafetyIdleDone();
   }
 
+  private isExternalUiAutomationTool(toolName: string, argsJson: string): boolean {
+    if (toolName === 'jev_decide') {
+      return true;
+    }
+    if (toolName !== 'ui') {
+      return false;
+    }
+    try {
+      let args: Record<string, Object> = {};
+      if (argsJson && argsJson.trim().length > 0) {
+        args = JSON.parse(argsJson) as Record<string, Object>;
+      }
+      const action = typeof args['action'] === 'string' ? (args['action'] as string).trim() : '';
+      // Swai-internal browser overlay & app inventory queries are not cross-app screen control
+      if (action === 'show_browser_overlay' || action === 'list_apps') {
+        return false;
+      }
+    } catch (_err) {
+      // Fallback: treat malformed ui tool call as UI automation
+    }
+    return true;
+  }
+
   onToolStart(toolName: string, argsJson: string): void {
     if (!this.enabled) {
       return;
     }
+    const isUiAutomation = this.isExternalUiAutomationTool(toolName, argsJson);
     // A running tool means the model stream that produced it has already ended.
     this.thinkingInFlight = false;
     this.clearDismissTimer();
@@ -1128,12 +1152,13 @@ export class ThinkingCapsuleManager {
 
     const now = Date.now();
     if (!this.turnActive) {
-      // Only UI/Jev automation tools may implicitly start a capsule turn when no explicit turn_start arrived;
-      // internal DSH background bash/status checks (e.g. on foreground) must not wake the floating overlay.
-      if (toolName !== 'ui' && toolName !== 'jev_decide') {
+      // Only external UI/Jev automation tools may implicitly start a capsule turn when no explicit turn_start arrived;
+      // internal DSH background bash/status checks or in-app browser overlay calls must not wake the floating overlay.
+      if (!isUiAutomation) {
         return;
       }
       this.turnActive = true;
+      this.automationActive = true;
       this.abortRequested = false;
       this.turnStartMs = now;
       this.params.stepCount = 0;
@@ -1143,12 +1168,17 @@ export class ThinkingCapsuleManager {
       if (this.activeToolDepth === 0 && !this.automationActive) {
         this.params.appLabel = '';
       }
-    } else if (this.turnStartMs === 0 || now - this.lastActivityMs > 45000) {
-      this.turnStartMs = now;
-      this.params.stepCount = 0;
-      this.params.elapsedSec = 0;
-      this.params.prevStep = '';
-      this.params.progressPct = 16;
+    } else {
+      if (isUiAutomation) {
+        this.automationActive = true;
+      }
+      if (this.turnStartMs === 0 || now - this.lastActivityMs > 45000) {
+        this.turnStartMs = now;
+        this.params.stepCount = 0;
+        this.params.elapsedSec = 0;
+        this.params.prevStep = '';
+        this.params.progressPct = 16;
+      }
     }
     this.activeToolDepth += 1;
     this.lastActivityMs = now;
@@ -1316,7 +1346,8 @@ export class ThinkingCapsuleManager {
     if (!this.enabled) {
       return;
     }
-    if (this.turnActive || this.automationActive || this.activeToolDepth > 0) {
+    // Only show floating overlay / edge beam in background when cross-app UI automation is active.
+    if (this.automationActive) {
       if (!isActiveCapsuleStatus(this.params.status)) {
         this.params.status = 'running';
         this.params.badgeLabel = '执行中';
@@ -1559,7 +1590,7 @@ export class ThinkingCapsuleManager {
     this.syncFloatOverlayState();
 
     const wantFloating = this.displayMode !== 'live_only' &&
-      (this.inBackground || this.automationActive) &&
+      this.automationActive &&
       isActiveCapsuleStatus(this.params.status);
 
     if (wantFloating && this.floatOverlay.isAvailable()) {
@@ -1965,6 +1996,9 @@ export class ThinkingCapsuleManager {
       }
       if (action === 'list_apps') {
         return '正在检索已安装应用';
+      }
+      if (action === 'show_browser_overlay') {
+        return '正在打开内置浏览器';
       }
       if (action === 'run_sequence') {
         return '正在执行连贯界面操作';
