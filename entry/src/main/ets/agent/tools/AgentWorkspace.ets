@@ -19,8 +19,8 @@ import { BridgeController } from '../../common/BridgeController';
 const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.2.3-alpha.4';
-const DSH_ARCHIVE_STAMP: string = '0.2.3-alpha.4-slim1-bundle2';
-const DSH_PATCH_STAMP: string = '0.2.3-alpha.4-perf32';
+const DSH_ARCHIVE_STAMP: string = '0.2.3-alpha.4-slim1-bundle3-genui';
+const DSH_PATCH_STAMP: string = '0.2.3-alpha.4-perf34-genui';
 const PUBLIC_STORAGE_PERMISSIONS: Permissions[] = [
   'ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY',
   'ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'
@@ -383,6 +383,68 @@ export class AgentWorkspace {
       }
     } catch (_jevPkgErr) {
       // ignore
+    }
+
+    // Ensure bundled @changfenhuang/dsh-genui is enabled in $DSH_HOME/profiles/web/package.json (dsh.profile.bundles)
+    try {
+      const webProfileDir = `${this.context.filesDir}/workspace/.dsh/profiles/web`;
+      const webPkgPath = `${webProfileDir}/package.json`;
+      this.ensureDir(`${this.context.filesDir}/workspace/.dsh/profiles`);
+      this.ensureDir(webProfileDir);
+      let pkgObj: Record<string, Object> = {};
+      if (fs.accessSync(webPkgPath)) {
+        try {
+          const parsed: Object = JSON.parse(fs.readTextSync(webPkgPath));
+          if (parsed && typeof parsed === 'object') {
+            pkgObj = parsed as Record<string, Object>;
+          }
+        } catch (_parseErr) {
+          pkgObj = {};
+        }
+      } else {
+        pkgObj['name'] = 'dsh-profile-web';
+        pkgObj['private'] = true;
+      }
+      let dshObj: Record<string, Object> = {};
+      if (pkgObj['dsh'] && typeof pkgObj['dsh'] === 'object') {
+        dshObj = pkgObj['dsh'] as Record<string, Object>;
+      }
+      let profileObj: Record<string, Object> = {};
+      if (dshObj['profile'] && typeof dshObj['profile'] === 'object') {
+        profileObj = dshObj['profile'] as Record<string, Object>;
+      }
+      const bundles: string[] = Array.isArray(profileObj['bundles'])
+        ? (profileObj['bundles'] as string[]).slice()
+        : [];
+      let depsObj: Record<string, Object> = {};
+      if (pkgObj['dependencies'] && typeof pkgObj['dependencies'] === 'object') {
+        depsObj = pkgObj['dependencies'] as Record<string, Object>;
+      }
+      let webPkgDirty = false;
+      if (!depsObj['@changfenhuang/dsh-genui']) {
+        depsObj['@changfenhuang/dsh-genui'] = '0.18.0';
+        pkgObj['dependencies'] = depsObj;
+        webPkgDirty = true;
+      }
+      if (bundles.indexOf('@changfenhuang/dsh-genui') < 0) {
+        bundles.push('@changfenhuang/dsh-genui');
+        profileObj['bundles'] = bundles;
+        dshObj['profile'] = profileObj;
+        pkgObj['dsh'] = dshObj;
+        webPkgDirty = true;
+      }
+      if (webPkgDirty) {
+        const outJson = JSON.stringify(pkgObj, null, 2) + '\n';
+        const pf = fs.openSync(webPkgPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(pf.fd, outJson);
+        } finally {
+          fs.closeSync(pf);
+        }
+        hilog.info(DOMAIN, TAG, 'Enabled @changfenhuang/dsh-genui in %{public}s', webPkgPath);
+      }
+    } catch (_genuiErr) {
+      hilog.warn(DOMAIN, TAG, 'Failed to register @changfenhuang/dsh-genui in web profile: %{public}s', `${_genuiErr}`);
     }
     this.ensureDir(`${this.context.filesDir}/site-packages`);
     this.ensureDir(`${this.context.filesDir}/site-packages/swai_ui`);

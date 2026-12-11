@@ -64,7 +64,7 @@ function pruneNodeModules(nodeModulesDir) {
         walkAndPrune(fullPath);
       } else if (entry.isFile()) {
         const lower = entry.name.toLowerCase();
-        const isMarkdown = lower.endsWith('.md') && !lower.startsWith('license') && !lower.startsWith('notice');
+        const isMarkdown = lower.endsWith('.md') && !lower.startsWith('license') && !lower.startsWith('notice') && lower !== 'skill.md';
         if (isMarkdown || stripExts.some((ext) => lower.endsWith(ext))) {
           try {
             const st = fs.statSync(fullPath);
@@ -537,6 +537,7 @@ function main() {
     const pkgJson = {
       dependencies: {
         '@deepseek-ai/dsh': dshVersion,
+        '@changfenhuang/dsh-genui': '0.18.0',
         debug: '4.4.3',
         ms: '2.1.3',
         zod: '4.6.6',
@@ -590,6 +591,17 @@ function main() {
           'export default { tryLockExclusive };\n'
       );
       console.log('[build_dsh_runtime] Pre-stubbed node-addon-system/lib/flock.js');
+    }
+
+    // Register bundled @changfenhuang/dsh-genui in @deepseek-ai/dsh/package.json so dsh plugin-manager
+    // recognizes it as an installation-shipped bundle resolved from runtime node_modules.
+    const dshPkgPath = path.join(staging, 'node_modules/@deepseek-ai/dsh/package.json');
+    if (fs.existsSync(dshPkgPath)) {
+      const dshPkg = JSON.parse(fs.readFileSync(dshPkgPath, 'utf8'));
+      dshPkg.dependencies = dshPkg.dependencies || {};
+      dshPkg.dependencies['@changfenhuang/dsh-genui'] = '0.18.0';
+      fs.writeFileSync(dshPkgPath, JSON.stringify(dshPkg, null, 2) + '\n');
+      console.log('[build_dsh_runtime] Registered @changfenhuang/dsh-genui in @deepseek-ai/dsh/package.json');
     }
 
     // Patch frontend-static for immutable /assets/* caching, blank session permission sync, & pre-bundle active Cordis plugins
