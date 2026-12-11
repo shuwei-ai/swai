@@ -16,6 +16,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import dataPreferences from '@ohos.data.preferences';
 import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
+import { BridgeController } from '../common/BridgeController';
 import { AiFloatOverlayManager } from './AiFloatOverlayManager';
 
 const KNOWN_APP_LABELS: Record<string, string> = {
@@ -604,8 +605,18 @@ export class ThinkingCapsuleManager {
       abilityName: 'EntryAbility'
     };
     this.context.startAbility(want).catch((err: BusinessError) => {
-      hilog.warn(DOMAIN, TAG, 'bringSwaiToForeground failed: code=%{public}d msg=%{public}s',
+      hilog.warn(DOMAIN, TAG, 'bringSwaiToForeground startAbility failed: code=%{public}d msg=%{public}s; falling back to aa start',
         err?.code ?? -1, err?.message ?? String(err));
+      const safeBundle = bundleName.replace(/'/g, "'\\''");
+      const cmd = `aa start -b '${safeBundle}' -a EntryAbility -u 100`;
+      BridgeController.getInstance().exec(cmd, '', 8).then((res) => {
+        if (!res.ok) {
+          hilog.warn(DOMAIN, TAG, 'bringSwaiToForeground aa start fallback failed: %{public}s',
+            res.error.length > 0 ? res.error : `exit ${res.exitCode}`);
+        }
+      }).catch((execErr: Error) => {
+        hilog.warn(DOMAIN, TAG, 'bringSwaiToForeground aa start fallback threw: %{public}s', String(execErr));
+      });
     });
   }
 
@@ -1807,6 +1818,7 @@ export class ThinkingCapsuleManager {
         ? `点击返回 Swai · ${this.dismissCountdownSec}s 后自动收起`
         : `点击返回处理 · ${this.dismissCountdownSec}s 后自动收起`;
       this.nodeController.updateParams(this.params);
+      this.syncFloatOverlayState();
     };
     updateCaption();
 
@@ -1814,6 +1826,7 @@ export class ThinkingCapsuleManager {
       this.dismissCountdownSec -= 1;
       if (this.dismissCountdownSec <= 0) {
         this.clearDismissTimer();
+        void this.floatOverlay.hide();
         this.stopPiP();
         this.stopLiveViewSurface();
         this.syncAppStorage();

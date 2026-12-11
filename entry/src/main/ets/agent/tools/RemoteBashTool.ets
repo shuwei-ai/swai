@@ -265,7 +265,7 @@ export class RemoteBashTool {
     append: boolean,
     workDir: string,
     timeoutSeconds: number
-  ): Promise<{ ok: boolean; exitCode: number; output: string; stderrOutput: string; error: string; hostFingerprint: string }> {
+  ): Promise<SshExecNativeResult> {
     const safePath = RemoteBashTool.escapeSingleQuotes(targetPath.trim());
     const dirMatch = /^(.*)\/[^/]+$/.exec(targetPath.trim());
     const parentDir = dirMatch && dirMatch[1].length > 0 ? RemoteBashTool.escapeSingleQuotes(dirMatch[1]) : '';

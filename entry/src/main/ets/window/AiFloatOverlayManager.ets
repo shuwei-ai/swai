@@ -195,7 +195,11 @@ export class AiFloatOverlayManager {
       await createdBeam.setWindowTouchable(false);
       await createdBeam.setWindowFocusable(false);
       await createdBeam.setWindowKeepScreenOn(true);
-      await createdBeam.hide();
+      try {
+        await createdBeam.minimize();
+      } catch (_err) {
+        // Newly created float windows start hidden until showWindow()
+      }
 
       // Window 2: Compact top-centered floating control capsule (top layer)
       createdCapsule = await window.createWindow({
@@ -219,7 +223,11 @@ export class AiFloatOverlayManager {
       await createdCapsule.setWindowTouchable(true);
       await createdCapsule.setWindowFocusable(false);
       await createdCapsule.setWindowKeepScreenOn(true);
-      await createdCapsule.hide();
+      try {
+        await createdCapsule.minimize();
+      } catch (_err) {
+        // Newly created float windows start hidden until showWindow()
+      }
 
       this.beamWin = createdBeam;
       this.capsuleWin = createdCapsule;
@@ -307,10 +315,10 @@ export class AiFloatOverlayManager {
     }
     try {
       if (this.capsuleWin) {
-        await this.capsuleWin.hide();
+        await this.capsuleWin.minimize();
       }
       if (this.beamWin) {
-        await this.beamWin.hide();
+        await this.beamWin.minimize();
       }
       hilog.info(DOMAIN, TAG, 'Dual TYPE_FLOAT overlay hidden');
     } catch (err) {
