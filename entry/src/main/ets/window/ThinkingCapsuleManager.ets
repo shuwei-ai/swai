@@ -1127,7 +1127,12 @@ export class ThinkingCapsuleManager {
     this.clearLiveViewStopTimer();
 
     const now = Date.now();
-    if (!this.turnActive || this.turnStartMs === 0 || now - this.lastActivityMs > 45000) {
+    if (!this.turnActive) {
+      // Only UI/Jev automation tools may implicitly start a capsule turn when no explicit turn_start arrived;
+      // internal DSH background bash/status checks (e.g. on foreground) must not wake the floating overlay.
+      if (toolName !== 'ui' && toolName !== 'jev_decide') {
+        return;
+      }
       this.turnActive = true;
       this.abortRequested = false;
       this.turnStartMs = now;
@@ -1138,6 +1143,12 @@ export class ThinkingCapsuleManager {
       if (this.activeToolDepth === 0 && !this.automationActive) {
         this.params.appLabel = '';
       }
+    } else if (this.turnStartMs === 0 || now - this.lastActivityMs > 45000) {
+      this.turnStartMs = now;
+      this.params.stepCount = 0;
+      this.params.elapsedSec = 0;
+      this.params.prevStep = '';
+      this.params.progressPct = 16;
     }
     this.activeToolDepth += 1;
     this.lastActivityMs = now;
@@ -1170,7 +1181,7 @@ export class ThinkingCapsuleManager {
   }
 
   onToolFinish(toolName: string, argsJson: string, isError: boolean): void {
-    if (!this.enabled) {
+    if (!this.enabled || !this.turnActive) {
       return;
     }
     if (this.activeToolDepth > 0) {
