@@ -6,6 +6,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+import { BridgeController } from '../../common/BridgeController';
 import { JsEvalNativeResult, PyEvalNativeResult, runJsNative, runPythonNative } from '../../common/NativeBridge';
 import { ToolDefinition, ToolFunctionDefinition, ToolParameters, ToolProperty, ToolResult } from '../types';
 import { AgentWorkspace } from './AgentWorkspace';
@@ -176,6 +177,9 @@ export class RunCodeTool {
 
     if (rawLang === 'python') {
       try {
+        if (RunCodeTool.customPyRunner === null && /\b(hdc|swai_ui|subprocess)\b/.test(code)) {
+          await BridgeController.getInstance().ensureConnected(false).catch(() => false);
+        }
         const runner: PySandboxRunner = RunCodeTool.customPyRunner ?? runPythonNative;
         const res = await runner(code, inputJson, timeoutMs);
         if (res.ok) {

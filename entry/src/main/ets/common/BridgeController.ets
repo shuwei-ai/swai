@@ -35,6 +35,9 @@ import {
 const PREF_STORE_NAME: string = 'swshell_bridge_prefs';
 const KEY_LAST_HOST: string = 'last_host';
 const KEY_LAST_PORT: string = 'last_port';
+const RECONNECT_BACKOFF_MS: number[] = [1000, 3000, 10000];
+const RECONNECT_COOLDOWN_MS: number = 3000;
+const AUTH_FAILURE_COOLDOWN_MS: number = 15000;
 
 export interface BridgeStatus {
   connected: boolean;
@@ -49,6 +52,7 @@ export type DebugStateListener = (snapshot: HdcDebugSnapshot) => void;
 export class BridgeController {
   private static instance: BridgeController = new BridgeController();
   private initialized: boolean = false;
+  private appContext: common.Context | undefined = undefined;
   private host: string = '127.0.0.1';
   private port: number = 0;
   private lastHost: string = '127.0.0.1';
@@ -60,6 +64,11 @@ export class BridgeController {
   private listeners: DebugStateListener[] = [];
   private connectSeq: number = 0;
   private inFlightAutoConnect: Promise<ShellConnectResult> | null = null;
+  private manuallyDisconnected: boolean = false;
+  private reconnectTimerId: number = -1;
+  private reconnectAttempt: number = 0;
+  private lastAutoReconnectFailedAt: number = 0;
+  private lastAutoReconnectReason: string = '';
 
   static getInstance(): BridgeController {
     return BridgeController.instance;
@@ -71,6 +80,7 @@ export class BridgeController {
    * what keeps the permit dialog from appearing on every connect.
    */
   init(context: common.Context): boolean {
+    this.appContext = context;
     if (this.initialized) {
       return true;
     }
@@ -248,6 +258,12 @@ export class BridgeController {
     targetHost: string,
     connectedPort: number
   ): Promise<void> {
+    this.appContext = context;
+    this.manuallyDisconnected = false;
+    this.reconnectAttempt = 0;
+    this.lastAutoReconnectFailedAt = 0;
+    this.lastAutoReconnectReason = '';
+    this.clearReconnectTimer();
     this.host = targetHost;
     this.port = connectedPort;
     this.lastError = '';
@@ -298,6 +314,9 @@ export class BridgeController {
    * 3. Filtered /proc/net/tcp + /proc/net/tcp6 loopback candidate scan
    */
   async autoConnect(context: common.Context): Promise<ShellConnectResult> {
+    this.appContext = context;
+    this.manuallyDisconnected = false;
+    this.clearReconnectTimer();
     if (this.inFlightAutoConnect !== null) {
       return await this.inFlightAutoConnect;
     }
@@ -327,6 +346,9 @@ export class BridgeController {
     const existingState = getSessionStateNative();
     if (existingState.connected) {
       const resolvedPort = existingState.port > 0 ? existingState.port : this.port;
+      this.reconnectAttempt = 0;
+      this.lastAutoReconnectFailedAt = 0;
+      this.lastAutoReconnectReason = '';
       this.port = resolvedPort;
       this.debugSnapshot.phase = 'connected';
       this.debugSnapshot.connected = true;
@@ -406,6 +428,8 @@ export class BridgeController {
     if (seq !== this.connectSeq || isConnectedNative()) {
       return;
     }
+    this.lastAutoReconnectFailedAt = Date.now();
+    this.lastAutoReconnectReason = result.reason;
     this.lastError = result.error;
     this.debugSnapshot.phase = mapConnectFailureToPhase(result.reason, isManualPort);
     this.debugSnapshot.connected = false;
@@ -424,6 +448,9 @@ export class BridgeController {
    * full autoConnect pipeline.  When `port > 0`, connects to the explicit port.
    */
   async connect(context: common.Context, host: string, port: number): Promise<ShellConnectResult> {
+    this.appContext = context;
+    this.manuallyDisconnected = false;
+    this.clearReconnectTimer();
     if (port <= 0) {
       return await this.autoConnect(context);
     }
@@ -464,6 +491,9 @@ export class BridgeController {
 
   disconnect(): void {
     ++this.connectSeq;
+    this.manuallyDisconnected = true;
+    this.reconnectAttempt = 0;
+    this.clearReconnectTimer();
     disconnectNative();
     this.port = 0;
     this.lastError = '';
@@ -478,8 +508,86 @@ export class BridgeController {
     this.emitSnapshot();
   }
 
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimerId !== -1) {
+      clearTimeout(this.reconnectTimerId);
+      this.reconnectTimerId = -1;
+    }
+  }
+
+  private scheduleBackgroundReconnect(): void {
+    if (this.manuallyDisconnected || !this.initialized || this.appContext === undefined || isConnectedNative()) {
+      return;
+    }
+    if (this.reconnectTimerId !== -1 || this.inFlightAutoConnect !== null) {
+      return;
+    }
+    if (this.reconnectAttempt >= RECONNECT_BACKOFF_MS.length) {
+      return;
+    }
+    if (this.lastAutoReconnectReason === 'auth_rejected' || this.lastAutoReconnectReason === 'auth_timeout') {
+      return;
+    }
+    const delayMs = RECONNECT_BACKOFF_MS[this.reconnectAttempt];
+    this.reconnectAttempt++;
+    this.reconnectTimerId = setTimeout(() => {
+      this.reconnectTimerId = -1;
+      if (this.manuallyDisconnected || this.appContext === undefined || isConnectedNative()) {
+        return;
+      }
+      this.autoConnect(this.appContext).then((res: ShellConnectResult) => {
+        if (!res.ok && res.reason !== 'auth_rejected' && res.reason !== 'auth_timeout') {
+          this.scheduleBackgroundReconnect();
+        }
+      }).catch(() => {
+        this.scheduleBackgroundReconnect();
+      });
+    }, delayMs);
+  }
+
+  private isPreSendDisconnectError(error: string): boolean {
+    return error === 'not connected to the device' || error === 'failed to send the command';
+  }
+
+  /**
+   * Ensures an active HDC session before tool execution.
+   * Silently auto-reconnects when disconnected (respecting manual disconnect and cooldowns).
+   */
+  async ensureConnected(force: boolean = false): Promise<boolean> {
+    if (isConnectedNative()) {
+      return true;
+    }
+    if (!this.initialized || this.appContext === undefined) {
+      return false;
+    }
+    if (this.inFlightAutoConnect !== null) {
+      const res = await this.inFlightAutoConnect;
+      return res.ok || isConnectedNative();
+    }
+    if (this.manuallyDisconnected && !force) {
+      return false;
+    }
+    if (!force && this.lastAutoReconnectFailedAt > 0) {
+      const cooldownMs = (this.lastAutoReconnectReason === 'auth_rejected' ||
+        this.lastAutoReconnectReason === 'auth_timeout')
+        ? AUTH_FAILURE_COOLDOWN_MS
+        : RECONNECT_COOLDOWN_MS;
+      if ((Date.now() - this.lastAutoReconnectFailedAt) < cooldownMs) {
+        return false;
+      }
+    }
+    this.clearReconnectTimer();
+    try {
+      const res = await this.autoConnect(this.appContext);
+      return res.ok || isConnectedNative();
+    } catch (_err) {
+      return false;
+    }
+  }
+
   private handleUnexpectedDisconnect(errorDetail: string): void {
     if (!this.debugSnapshot.connected && this.debugSnapshot.phase !== 'connected') {
+      this.scheduleBackgroundReconnect();
       return;
     }
     this.port = 0;
@@ -493,6 +601,7 @@ export class BridgeController {
     this.debugSnapshot.uidInfo = '';
     this.debugSnapshot.updatedAt = Date.now();
     this.emitSnapshot();
+    this.scheduleBackgroundReconnect();
   }
 
   /**
@@ -505,9 +614,24 @@ export class BridgeController {
     bundleName: string = '',
     timeoutSeconds: number = 0
   ): Promise<ShellExecResult> {
-    const result = await execStreamNative(command, bundleName, onData, timeoutSeconds);
+    let attemptedReconnect = false;
+    if (!isConnectedNative()) {
+      attemptedReconnect = true;
+      await this.ensureConnected(false);
+    }
+    let result = await execStreamNative(command, bundleName, onData, timeoutSeconds);
     if (!result.ok && !isConnectedNative()) {
+      const shouldRetry = !attemptedReconnect && this.isPreSendDisconnectError(result.error);
       this.handleUnexpectedDisconnect(result.error);
+      if (shouldRetry && !this.manuallyDisconnected) {
+        const reconnected = await this.ensureConnected(true);
+        if (reconnected) {
+          result = await execStreamNative(command, bundleName, onData, timeoutSeconds);
+          if (!result.ok && !isConnectedNative()) {
+            this.handleUnexpectedDisconnect(result.error);
+          }
+        }
+      }
     }
     return result;
   }
@@ -528,9 +652,24 @@ export class BridgeController {
     bundleName: string = '',
     timeoutSeconds: number = 30
   ): Promise<ShellExecResult> {
-    const result = await execNative(command, bundleName, timeoutSeconds);
+    let attemptedReconnect = false;
+    if (!isConnectedNative()) {
+      attemptedReconnect = true;
+      await this.ensureConnected(false);
+    }
+    let result = await execNative(command, bundleName, timeoutSeconds);
     if (!result.ok && !isConnectedNative()) {
+      const shouldRetry = !attemptedReconnect && this.isPreSendDisconnectError(result.error);
       this.handleUnexpectedDisconnect(result.error);
+      if (shouldRetry && !this.manuallyDisconnected) {
+        const reconnected = await this.ensureConnected(true);
+        if (reconnected) {
+          result = await execNative(command, bundleName, timeoutSeconds);
+          if (!result.ok && !isConnectedNative()) {
+            this.handleUnexpectedDisconnect(result.error);
+          }
+        }
+      }
     }
     return result;
   }
