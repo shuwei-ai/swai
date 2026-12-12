@@ -411,6 +411,7 @@ process.stdout.write = function(chunk, ...rest) {
     '@deepseek-ai/dsh-client-modules',
     '@deepseek-ai/dsh-web-frontend',
     '@deepseek-ai/dsh-tools',
+    '@deepseek-ai/dsh-session-store',
     '@deepseek-ai/cordis',
     '@deepseek-ai/cordis-plugin-loader',
     '@deepseek-ai/cordis-plugin-group',
@@ -439,16 +440,91 @@ process.stdout.write = function(chunk, ...rest) {
     bundleSpecs.push(spec);
   }
 
+  const candidateSet = new Set(bundleSpecs);
+
+  // Exclude any @deepseek-ai/* package imported by an unbundled package or bridge script
+  // (iterated to a fixed point) to prevent dual-module instances (e.g. private-field brand
+  // checks like Session.#appendRecord failing with "Receiver must be an instance of class Session").
+  const importRe = /(?:from|import|require)\s*(?:\(\s*)?["'](@deepseek-ai\/[a-z0-9-]+)(?:\/[^"']*)?["']/g;
+  function scanPkgImports(dir, out) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules') continue;
+        scanPkgImports(fullPath, out);
+      } else if (entry.isFile() && /\.(m?js|cjs)$/.test(entry.name)) {
+        const content = fs.readFileSync(fullPath, 'utf8');
+        for (const match of content.matchAll(importRe)) {
+          out.add(match[1]);
+        }
+      }
+    }
+  }
+
+  const pkgImports = new Map();
+  for (const scope of ['@deepseek-ai', '@changfenhuang']) {
+    const scopeDir = path.join(nodeModulesDir, scope);
+    if (!fs.existsSync(scopeDir)) continue;
+    for (const sub of fs.readdirSync(scopeDir)) {
+      const fullName = `${scope}/${sub}`;
+      const deps = new Set();
+      scanPkgImports(path.join(scopeDir, sub), deps);
+      deps.delete(fullName);
+      pkgImports.set(fullName, deps);
+    }
+  }
+  const bridgeDir = path.join(stagingDir, 'bridge');
+  if (fs.existsSync(bridgeDir)) {
+    const bridgeDeps = new Set();
+    for (const f of fs.readdirSync(bridgeDir)) {
+      if (f === 'dsh-plugins-bundle.mjs' || !/\.(m?js|cjs)$/.test(f)) continue;
+      const fullPath = path.join(bridgeDir, f);
+      if (!fs.statSync(fullPath).isFile()) continue;
+      const content = fs.readFileSync(fullPath, 'utf8');
+      for (const match of content.matchAll(importRe)) {
+        bridgeDeps.add(match[1]);
+      }
+    }
+    pkgImports.set('__bridge__', bridgeDeps);
+  }
+
+  const excludedShared = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [importer, deps] of pkgImports) {
+      if (candidateSet.has(importer)) continue;
+      for (const dep of deps) {
+        if (candidateSet.has(dep)) {
+          candidateSet.delete(dep);
+          excludedShared.push(dep);
+          changed = true;
+        }
+      }
+    }
+  }
+  if (excludedShared.length > 0) {
+    console.log(`[build_dsh_runtime] Kept ${excludedShared.length} shared @deepseek-ai packages external to avoid dual-module instances`);
+  }
+
+  const finalBundleSpecs = bundleSpecs.filter((s) => candidateSet.has(s));
+
   const bundleEntryPath = path.join(stagingDir, '_swai_plugins_bundle_entry.mjs');
   const outBundlePath = path.join(stagingDir, 'bridge/dsh-plugins-bundle.mjs');
   fs.mkdirSync(path.dirname(outBundlePath), { recursive: true });
-  const entryCode = bundleSpecs.map((s, i) => `import * as m_${i} from ${JSON.stringify(s)};`).join('\n')
+  const entryCode = finalBundleSpecs.map((s, i) => `import * as m_${i} from ${JSON.stringify(s)};`).join('\n')
     + '\nexport const PREBUNDLED_PLUGINS = {\n'
-    + bundleSpecs.map((s, i) => `  ${JSON.stringify(s)}: m_${i},`).join('\n')
+    + finalBundleSpecs.map((s, i) => `  ${JSON.stringify(s)}: m_${i},`).join('\n')
     + '\n};\n';
   fs.writeFileSync(bundleEntryPath, entryCode);
 
-  const bundleSet = new Set(bundleSpecs);
+  const bundleSet = new Set(finalBundleSpecs);
   const externals = ['node:*'];
   for (const top of fs.readdirSync(nodeModulesDir)) {
     if (top.startsWith('.')) continue;
@@ -490,7 +566,7 @@ process.stdout.write = function(chunk, ...rest) {
 
   // Step 3: Hook cordis-plugin-loader with lazy import (prevents circular ESM initialization)
   const hookHeader = `/* SWAI_PREBUNDLED_PLUGINS */
-const __SWAI_BUNDLED_SET = new Set(${JSON.stringify(bundleSpecs)});
+const __SWAI_BUNDLED_SET = new Set(${JSON.stringify(finalBundleSpecs)});
 let __swaiBundleP = null;
 function __swaiLoadBundled(name) {
 \tif (!__swaiBundleP) __swaiBundleP = import("../../../../bridge/dsh-plugins-bundle.mjs").then((m) => m.PREBUNDLED_PLUGINS);
@@ -508,7 +584,7 @@ function __swaiLoadBundled(name) {
   fs.writeFileSync(loaderPath, hookedLoader);
 
   const bundleKb = (fs.statSync(outBundlePath).size / 1024).toFixed(1);
-  console.log(`[build_dsh_runtime] Pre-bundled ${bundleSpecs.length}/${importedPlugins.length} active plugins -> bridge/dsh-plugins-bundle.mjs (${bundleKb} KB)`);
+  console.log(`[build_dsh_runtime] Pre-bundled ${finalBundleSpecs.length}/${importedPlugins.length} active plugins -> bridge/dsh-plugins-bundle.mjs (${bundleKb} KB)`);
 }
 
 function measureTree(dir) {
