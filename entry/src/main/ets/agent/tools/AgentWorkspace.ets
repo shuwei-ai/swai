@@ -18,9 +18,9 @@ import { BridgeController } from '../../common/BridgeController';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
-const DSH_RUNTIME_VERSION: string = '0.2.3-alpha.4';
-const DSH_ARCHIVE_STAMP: string = '0.2.3-alpha.4-slim1-bundle3-genui';
-const DSH_PATCH_STAMP: string = '0.2.3-alpha.4-perf34-genui';
+const DSH_RUNTIME_VERSION: string = '0.3.0-alpha.1';
+const DSH_ARCHIVE_STAMP: string = '0.3.0-alpha.1-slim1-bundle3-genui';
+const DSH_PATCH_STAMP: string = '0.3.0-alpha.1-perf35-genui';
 const PUBLIC_STORAGE_PERMISSIONS: Permissions[] = [
   'ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY',
   'ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'
@@ -526,8 +526,16 @@ export class AgentWorkspace {
       if (fs.accessSync(authTokenPath)) {
         let curContent = fs.readTextSync(authTokenPath);
         if (!curContent.includes('SWAI_AUTH_BYPASS')) {
+          const authTargetV3 = '\tverifiedBrowser(request, secure) {\n\t\tconst payload = this.authenticate(request, secure);\n\t\tif (payload?.version !== COOKIE_PAYLOAD_VERSION) return void 0;';
+          const authReplacementV3 = '\tverifiedBrowser(request, secure) {\n\t\tconst payload = this.authenticate(request, secure);\n\t\t/* SWAI_AUTH_BYPASS */\n\t\tif (payload?.version !== COOKIE_PAYLOAD_VERSION) {\n\t\t\tconst _swaiCred = this.credential({ version: COOKIE_PAYLOAD_VERSION, deviceKind: "mobile", nonce: "swai-local-arkweb", authority: requestAudience(request.headers, secure) ?? "127.0.0.1", issuedAt: 0, expiresAt: Number.MAX_SAFE_INTEGER });\n\t\t\treturn { state: "allowed", nonce: "swai-local-arkweb", credential: _swaiCred };\n\t\t}';
           const authTarget = 'isAuthenticated(request, secure = false) {';
-          if (curContent.includes(authTarget)) {
+          if (curContent.includes(authTargetV3)) {
+            curContent = curContent.replace(authTargetV3, authReplacementV3);
+            const file = fs.openSync(authTokenPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+            fs.writeSync(file.fd, curContent);
+            fs.closeSync(file);
+            hilog.info(DOMAIN, TAG, 'Enforced SWAI_AUTH_BYPASS (v3 verifiedBrowser) at %{public}s', authTokenPath);
+          } else if (curContent.includes(authTarget)) {
             curContent = curContent.replace(
               authTarget,
               'isAuthenticated(request, secure = false) { /* SWAI_AUTH_BYPASS */ return true;'
@@ -958,13 +966,24 @@ export class AgentWorkspace {
         let curContent = fs.readTextSync(fsLocalPath);
         if (!curContent.includes('SWAI_SANDBOX_ALIAS_FIX_V2')) {
           const helperDecl = '/* SWAI_SANDBOX_ALIAS_FIX_V2 */ function __swaiNormFsPath(p) { if (typeof p !== "string") return p; p = p.replace(/^\\/mnt\\/debug\\/\\d+\\/debug_hap\\/[^/]+\\/data\\/storage(?=\\/|$)/, "/data/storage"); if (p === "/tmp" || p.startsWith("/tmp/")) { const _td = (process.env.TMPDIR && process.env.TMPDIR !== "/tmp") ? process.env.TMPDIR.replace(/\\/+$/, "") : "/data/storage/el2/base/haps/entry/files/workspace/.tmp"; p = _td + p.slice(4); } return p; }\n';
+          const targetExpandV3 = 'function expandHomePrefix(requested) {';
+          const replacementExpandV3 = helperDecl + 'function expandHomePrefix(requested) { requested = __swaiNormFsPath(requested);';
           const targetExpand = 'function expandHomePrefix(path) {';
           const replacementExpand = helperDecl + 'function expandHomePrefix(path) { path = __swaiNormFsPath(path);';
           const targetDisplay = 'function localDisplayPath(cwd, path) {';
           const replacementDisplay = 'function localDisplayPath(cwd, path) { cwd = __swaiNormFsPath(cwd); path = __swaiNormFsPath(path);';
           const targetHost = 'processPathFromHostPath(hostPath) {';
           const replacementHost = 'processPathFromHostPath(hostPath) { hostPath = __swaiNormFsPath(hostPath);';
-          if (curContent.includes(targetExpand) && curContent.includes(targetDisplay)) {
+          if (curContent.includes(targetExpandV3)) {
+            curContent = curContent.replace(targetExpandV3, replacementExpandV3);
+            if (curContent.includes(targetHost)) {
+              curContent = curContent.replace(targetHost, replacementHost);
+            }
+            const file = fs.openSync(fsLocalPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+            fs.writeSync(file.fd, curContent);
+            fs.closeSync(file);
+            hilog.info(DOMAIN, TAG, 'Enforced SWAI_SANDBOX_ALIAS_FIX_V2 (v3) at %{public}s', fsLocalPath);
+          } else if (curContent.includes(targetExpand) && curContent.includes(targetDisplay)) {
             curContent = curContent.replace(targetExpand, replacementExpand);
             curContent = curContent.replace(targetDisplay, replacementDisplay);
             if (curContent.includes(targetHost)) {

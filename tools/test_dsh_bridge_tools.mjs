@@ -578,10 +578,16 @@ async function runTests() {
     // 2. Patch auth token in staging to simulate SWAI_AUTH_BYPASS & verify real `dsh web` boot
     const authPath = path.join(staging, 'node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js');
     const authSrc = fs.readFileSync(authPath, 'utf8');
-    fs.writeFileSync(
-      authPath,
-      authSrc.replace('isAuthenticated(request, secure = false) {', 'isAuthenticated(request, secure = false) { /* SWAI_AUTH_BYPASS */ return true;')
-    );
+    const authTargetV3 = '\tverifiedBrowser(request, secure) {\n\t\tconst payload = this.authenticate(request, secure);\n\t\tif (payload?.version !== COOKIE_PAYLOAD_VERSION) return void 0;';
+    const authReplacementV3 = '\tverifiedBrowser(request, secure) {\n\t\tconst payload = this.authenticate(request, secure);\n\t\t/* SWAI_AUTH_BYPASS */\n\t\tif (payload?.version !== COOKIE_PAYLOAD_VERSION) {\n\t\t\tconst _swaiCred = this.credential({ version: COOKIE_PAYLOAD_VERSION, deviceKind: "mobile", nonce: "swai-local-arkweb", authority: requestAudience(request.headers, secure) ?? "127.0.0.1", issuedAt: 0, expiresAt: Number.MAX_SAFE_INTEGER });\n\t\t\treturn { state: "allowed", nonce: "swai-local-arkweb", credential: _swaiCred };\n\t\t}';
+    if (authSrc.includes(authTargetV3)) {
+      fs.writeFileSync(authPath, authSrc.replace(authTargetV3, authReplacementV3));
+    } else {
+      fs.writeFileSync(
+        authPath,
+        authSrc.replace('isAuthenticated(request, secure = false) {', 'isAuthenticated(request, secure = false) { /* SWAI_AUTH_BYPASS */ return true;')
+      );
+    }
 
     const toolsMjsPath = path.join(staging, 'bridge/swai-tools.mjs');
     const baselinePatch = `- insert:\n    - id: swai-tools\n      name: "${toolsMjsPath}"\n`;

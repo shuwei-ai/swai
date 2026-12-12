@@ -5,7 +5,7 @@
  * Usage:
  *   node tools/build_dsh_runtime.mjs [version]
  *
- * Defaults to version 0.2.3-alpha.4.
+ * Defaults to version 0.3.0-alpha.1.
  * Strips dev-only artifacts (*.map, *.d.ts, src/, docs/) and non-ARM64-Linux
  * native prebuilds so the embedded OpenHarmony rawfile stays compact.
  *
@@ -23,7 +23,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const BRIDGE_SRC_DIR = path.join(REPO_ROOT, 'entry/src/main/resources/rawfile/dsh_bridge');
 const OUT_ZIP = path.join(REPO_ROOT, 'entry/src/main/resources/rawfile/dsh-runtime.zip');
 
-const dshVersion = process.argv[2] || '0.2.3-alpha.4';
+const dshVersion = process.argv[2] || '0.3.0-alpha.1';
 
 function rmRf(target) {
   fs.rmSync(target, { recursive: true, force: true });
@@ -537,7 +537,6 @@ function main() {
     const pkgJson = {
       dependencies: {
         '@deepseek-ai/dsh': dshVersion,
-        '@changfenhuang/dsh-genui': '0.18.0',
         debug: '4.4.3',
         ms: '2.1.3',
         zod: '4.6.6',
@@ -551,6 +550,46 @@ function main() {
       ['install', '--no-audit', '--no-fund', '--ignore-scripts', '--omit=optional', '--install-strategy=hoisted'],
       { cwd: staging, stdio: 'inherit' }
     );
+
+    // Install @changfenhuang/dsh-genui in an isolated temp dir with --legacy-peer-deps so its
+    // 0.2.x peerDependency ranges neither duplicate @deepseek-ai/* packages nor prune dsh's own peerDeps.
+    const genuiStaging = fs.mkdtempSync(path.join(os.tmpdir(), 'swai-dsh-genui-'));
+    try {
+      fs.writeFileSync(
+        path.join(genuiStaging, 'package.json'),
+        JSON.stringify({ dependencies: { '@changfenhuang/dsh-genui': '0.18.0' } }, null, 2) + '\n'
+      );
+      console.log('[build_dsh_runtime] Installing @changfenhuang/dsh-genui@0.18.0 in isolated staging ...');
+      execFileSync(
+        'npm',
+        ['install', '--legacy-peer-deps', '--no-audit', '--no-fund', '--ignore-scripts', '--omit=optional', '--install-strategy=hoisted'],
+        { cwd: genuiStaging, stdio: 'inherit' }
+      );
+      const genuiNm = path.join(genuiStaging, 'node_modules');
+      const mainNm = path.join(staging, 'node_modules');
+      for (const entry of fs.readdirSync(genuiNm, { withFileTypes: true })) {
+        if (entry.name.startsWith('.')) continue;
+        if (entry.name.startsWith('@')) {
+          if (entry.name === '@deepseek-ai') continue;
+          const scopeSrc = path.join(genuiNm, entry.name);
+          const scopeDst = path.join(mainNm, entry.name);
+          fs.mkdirSync(scopeDst, { recursive: true });
+          for (const sub of fs.readdirSync(scopeSrc, { withFileTypes: true })) {
+            const subDst = path.join(scopeDst, sub.name);
+            if (!fs.existsSync(subDst)) {
+              fs.cpSync(path.join(scopeSrc, sub.name), subDst, { recursive: true });
+            }
+          }
+        } else {
+          const dst = path.join(mainNm, entry.name);
+          if (!fs.existsSync(dst)) {
+            fs.cpSync(path.join(genuiNm, entry.name), dst, { recursive: true });
+          }
+        }
+      }
+    } finally {
+      rmRf(genuiStaging);
+    }
     rmRf(path.join(staging, 'package-lock.json'));
 
     // Copy bridge scripts
@@ -602,6 +641,16 @@ function main() {
       dshPkg.dependencies['@changfenhuang/dsh-genui'] = '0.18.0';
       fs.writeFileSync(dshPkgPath, JSON.stringify(dshPkg, null, 2) + '\n');
       console.log('[build_dsh_runtime] Registered @changfenhuang/dsh-genui in @deepseek-ai/dsh/package.json');
+    }
+    // Allow bundled @changfenhuang/dsh-genui@0.18.0 to load on dsh 0.3.x without manual exemption
+    const genuiPkgPath = path.join(staging, 'node_modules/@changfenhuang/dsh-genui/package.json');
+    if (fs.existsSync(genuiPkgPath)) {
+      const genuiPkg = JSON.parse(fs.readFileSync(genuiPkgPath, 'utf8'));
+      if (genuiPkg.engines && typeof genuiPkg.engines.dsh === 'string' && !genuiPkg.engines.dsh.includes('0.3.0-alpha.1')) {
+        genuiPkg.engines.dsh = `${genuiPkg.engines.dsh} || >=0.3.0-alpha.1 <0.4.0`;
+        fs.writeFileSync(genuiPkgPath, JSON.stringify(genuiPkg, null, 2) + '\n');
+        console.log('[build_dsh_runtime] Updated @changfenhuang/dsh-genui engines.dsh for 0.3.x compatibility');
+      }
     }
 
     // Patch frontend-static for immutable /assets/* caching, blank session permission sync, & pre-bundle active Cordis plugins
