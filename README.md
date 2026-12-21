@@ -13,7 +13,7 @@
 [![Architecture](https://img.shields.io/badge/Runtime-In--Process%20DSH%20Harness-4F46E5?style=flat-square)](#-系统架构-architecture)
 [![License](https://img.shields.io/badge/License-Apache%202.0-0F766E?style=flat-square)](LICENSE)
 
-[产品官网](https://shuwei-ai.github.io/swai/) · [宣传片](https://shuwei-ai.github.io/swai/#video) · [快速开始](#-快速开始-getting-started) · [界面预览](#-界面预览-screenshots) · [使用案例](#-使用案例-use-cases) · [系统架构](#-系统架构-architecture) · [跨应用自动化配置](#-跨应用控制与自动化配置-cross-app-automation-setup) · [下载 Release](https://github.com/shuwei-ai/swai/releases)
+[产品官网](https://shuwei-ai.github.io/swai/) · [宣传片](https://shuwei-ai.github.io/swai/#video) · [快速开始](#-快速开始-getting-started) · [界面预览](#-界面预览-screenshots) · [使用案例](#-使用案例-use-cases) · [系统架构](#-系统架构-architecture) · [跨应用自动化配置](#-跨应用控制与自动化配置-cross-app-automation-setup) · [交流社群](#-交流社群-community) · [下载 Release](https://github.com/shuwei-ai/swai/releases)
 
 </div>
 
@@ -200,6 +200,17 @@ DSH 智能体通过统一的 `remote_bash` 工具操作远程主机（原生 C++
 // 3) 在指定主机执行命令（可同轮并发调用多台主机）
 { "action": "exec", "server": "GPU-L20", "command": "nvidia-smi", "work_dir": "/workspace" }
 ```
+
+---
+
+## 💬 交流社群 (Community)
+
+欢迎加入 **Swai 交流群**，获取最新版本动态，交流 HarmonyOS NEXT 端侧智能体玩法、跨应用自动化配置、自定义 Skill / MCP 编写与问题反馈：
+
+<div align="center">
+  <img src="https://sba.aizhiguang.dpdns.org/img/20261221115819028179088.png" alt="Swai 交流群二维码" width="240" /><br />
+  <sub>扫码加入 Swai 交流群</sub>
+</div>
 
 ---
 
