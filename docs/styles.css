@@ -233,6 +233,31 @@ html[data-motion='minimal'] .cursor-aura {
   gap: 8px;
 }
 
+.community-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent-bright);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out), color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+}
+
+.community-trigger:hover,
+.community-trigger:focus-visible,
+.community-trigger[aria-expanded='true'] {
+  border-color: rgba(var(--accent-rgb), 0.65);
+  background: rgba(var(--accent-rgb), 0.22);
+  color: var(--ink);
+  box-shadow: 0 0 18px -4px rgba(var(--accent-rgb), 0.45);
+}
+
 .fx-trigger {
   display: inline-flex;
   align-items: center;
@@ -1551,48 +1576,127 @@ html[data-spotlight='off'] .spotlight-card::after {
   color: #e2e8f0;
 }
 
-/* ==================== Community QR Code ==================== */
-.community-section {
-  padding-top: 12px;
-  scroll-margin-top: 72px;
+/* ==================== Community QR Code Modal ==================== */
+body.modal-open {
+  overflow: hidden;
 }
 
-.community-shell {
-  padding: 32px 34px;
-  border-radius: 24px;
-  background: linear-gradient(160deg, var(--surface-elevated) 0%, var(--surface) 100%);
-  border: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.community-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
   align-items: center;
-  gap: 32px;
+  justify-content: center;
+  padding: 20px;
 }
 
-.community-copy {
+.community-modal[hidden] {
+  display: none;
+}
+
+.community-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 9, 20, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: communityBackdropIn 200ms var(--ease-out);
+}
+
+.community-modal-dialog {
+  position: relative;
+  z-index: 1;
+  width: min(420px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 28px 26px 26px;
+  border-radius: 24px;
+  background: linear-gradient(160deg, rgba(17, 28, 54, 0.96) 0%, rgba(11, 19, 38, 0.98) 100%);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 32px 72px -18px rgba(0, 0, 0, 0.88),
+    0 0 40px -12px rgba(var(--accent-rgb), 0.26);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+  animation: communityDialogIn 220ms var(--ease-out);
 }
 
-.community-copy h2 {
+@keyframes communityBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes communityDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.community-modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.84rem;
+  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.community-modal-close:hover,
+.community-modal-close:focus-visible {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--border-strong);
+}
+
+.community-modal-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.community-modal-head h2 {
   margin: 0;
-  font-size: var(--text-heading);
+  font-size: 1.45rem;
   font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .community-sub {
   margin: 0;
-  max-width: 560px;
+  max-width: 340px;
   color: var(--muted);
-  font-size: var(--text-body);
-  line-height: 1.7;
+  font-size: var(--text-sm);
+  line-height: 1.65;
 }
 
 .community-tags {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -1609,9 +1713,9 @@ html[data-spotlight='off'] .spotlight-card::after {
 }
 
 .community-actions {
-  margin-top: 4px;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 
@@ -1620,7 +1724,7 @@ html[data-spotlight='off'] .spotlight-card::after {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .community-qr-frame {
@@ -1644,7 +1748,7 @@ html[data-spotlight='off'] .spotlight-card::after {
 }
 
 .community-qr-frame img {
-  width: 196px;
+  width: 212px;
   height: auto;
   border-radius: 10px;
 }
@@ -1654,6 +1758,21 @@ html[data-spotlight='off'] .spotlight-card::after {
   font-weight: 600;
   color: var(--muted);
   text-align: center;
+}
+
+.footer-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.footer-link-btn:hover,
+.footer-link-btn:focus-visible {
+  color: var(--ink);
 }
 
 /* ==================== Footer ==================== */
@@ -1719,6 +1838,18 @@ html[data-spotlight='off'] .spotlight-card::after {
 @media (max-width: 680px) {
   .container {
     width: calc(100% - 28px);
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .community-trigger,
+  .fx-trigger,
+  .nav-toggle {
+    padding: 0 10px;
+    font-size: 0.76rem;
+    gap: 4px;
   }
 
   .nav-toggle {
@@ -1793,29 +1924,16 @@ html[data-spotlight='off'] .spotlight-card::after {
   }
 
   .sim-stage,
-  .deploy-shell,
-  .community-shell {
+  .deploy-shell {
     padding: 20px 18px;
   }
 
-  .community-shell {
-    grid-template-columns: 1fr;
-    justify-items: center;
-    text-align: center;
-    gap: 24px;
-  }
-
-  .community-copy {
-    align-items: center;
-  }
-
-  .community-tags,
-  .community-actions {
-    justify-content: center;
+  .community-modal-dialog {
+    padding: 24px 18px 22px;
   }
 
   .community-qr-frame img {
-    width: 184px;
+    width: 192px;
   }
 
   .section,

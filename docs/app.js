@@ -142,6 +142,50 @@
     });
   }
 
+  // ==================== 1.5 Community QR Code Modal ====================
+  const communityModal = document.getElementById('community-modal');
+  const communityTrigger = document.getElementById('community-trigger');
+  const communityClose = document.getElementById('community-modal-close');
+  const communityOpeners = document.querySelectorAll('[data-open-community]');
+  const communityClosers = document.querySelectorAll('[data-close-community]');
+  let lastCommunityTrigger = null;
+
+  const setCommunityModalOpen = (open, triggerEl = null) => {
+    if (!communityModal) return;
+    if (open) {
+      setPanelOpen(false);
+      lastCommunityTrigger = triggerEl || document.activeElement;
+    }
+    communityModal.hidden = !open;
+    document.body.classList.toggle('modal-open', open);
+    if (communityTrigger) {
+      communityTrigger.setAttribute('aria-expanded', String(open));
+    }
+    if (open) {
+      if (communityClose) communityClose.focus();
+    } else if (lastCommunityTrigger && typeof lastCommunityTrigger.focus === 'function') {
+      lastCommunityTrigger.focus();
+      lastCommunityTrigger = null;
+    }
+  };
+
+  if (communityModal) {
+    communityOpeners.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        setCommunityModalOpen(true, btn);
+      });
+    });
+    communityClosers.forEach((el) => {
+      el.addEventListener('click', () => setCommunityModalOpen(false));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !communityModal.hidden) {
+        setCommunityModalOpen(false);
+      }
+    });
+  }
+
   // ==================== 2. Header Scroll & Progress Bar ====================
   const header = document.getElementById('site-header');
   const progressBar = document.getElementById('scroll-progress');
