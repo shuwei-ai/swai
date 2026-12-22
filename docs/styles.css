@@ -1531,6 +1531,23 @@ html[data-spotlight='off'] .spotlight-card::after {
   font-family: var(--font-mono);
 }
 
+.release-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-link {
+  color: var(--accent-bright);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inline-link:hover {
+  color: var(--ink);
+}
+
 .code-panel {
   border-radius: 16px;
   background: rgba(5, 9, 20, 0.8);

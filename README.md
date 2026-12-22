@@ -13,7 +13,7 @@
 [![Architecture](https://img.shields.io/badge/Runtime-In--Process%20DSH%20Harness-4F46E5?style=flat-square)](#-系统架构-architecture)
 [![License](https://img.shields.io/badge/License-Apache%202.0-0F766E?style=flat-square)](LICENSE)
 
-[交流社群](#-交流社群-community) · [产品官网](https://shuwei-ai.github.io/swai/) · [宣传片](https://shuwei-ai.github.io/swai/#video) · [快速开始](#-快速开始-getting-started) · [界面预览](#-界面预览-screenshots) · [使用案例](#-使用案例-use-cases) · [系统架构](#-系统架构-architecture) · [跨应用自动化配置](#-跨应用控制与自动化配置-cross-app-automation-setup) · [下载 Release](https://github.com/shuwei-ai/swai/releases)
+[交流社群](#-交流社群-community) · [产品官网](https://shuwei-ai.github.io/swai/) · [宣传片](https://shuwei-ai.github.io/swai/#video) · [安装指南](docs/install-guide.md) · [快速开始](#-快速开始-getting-started) · [界面预览](#-界面预览-screenshots) · [使用案例](#-使用案例-use-cases) · [系统架构](#-系统架构-architecture) · [跨应用自动化配置](#-跨应用控制与自动化配置-cross-app-automation-setup) · [下载 Release](https://github.com/shuwei-ai/swai/releases)
 
 </div>
 
@@ -129,9 +129,12 @@ DSH 插件层（`swai-tools.mjs` / `swai-jev.mjs`）注册 15 个统一工具与
 
 ## 🚀 快速开始 (Getting Started)
 
-### 方式一：直接下载预编译未签名 HAP
+### 方式一：直接下载预编译未签名 HAP（推荐普通用户）
 
-前往 [GitHub Releases](https://github.com/shuwei-ai/swai/releases) 下载最新版本的 `Swai-x.x.x-unsigned.hap`，使用自己的 HarmonyOS 调试证书与 Profile 签名后安装即可。
+1. 前往 [GitHub Releases](https://github.com/shuwei-ai/swai/releases/latest) 下载最新版本的 `Swai-x.x.x-unsigned.hap`。
+2. 由于 HarmonyOS NEXT 真机无法直接安装未签名的 `.hap` 文件，推荐使用开源工具 [**小白调试助手**](https://github.com/likuai2010/auto-installer)（支持 Windows / macOS，无需安装 DevEco Studio）登录华为账号后**一键自动签名并安装**。
+
+> 📖 **完整步骤与常见问题排查请阅读：[Swai 安装指南（小白调试助手 / 源码构建）](docs/install-guide.md)**
 
 ### 方式二：从源码编译构建
 

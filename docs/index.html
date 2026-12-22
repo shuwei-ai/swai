@@ -440,17 +440,20 @@
 
           <div class="deploy-pane" id="install-pane-hap">
             <ol class="step-chips">
-              <li><span>1</span><strong>开启无线调试</strong></li>
-              <li><span>2</span><strong>侧边抽屉自动连接</strong></li>
-              <li><span>3</span><strong>勾选始终允许</strong></li>
-              <li><span>4</span><strong>按需授予日历/存储</strong></li>
+              <li><span>1</span><strong>下载未签名 HAP</strong></li>
+              <li><span>2</span><strong>小白调试助手自动签名安装</strong></li>
+              <li><span>3</span><strong>开启无线调试并连接</strong></li>
+              <li><span>4</span><strong>勾选始终允许与系统权限</strong></li>
             </ol>
             <div class="release-bar">
-              <span class="release-meta">最新版 <strong id="release-meta-version">v1.0.12</strong> · 未签名包</span>
-              <a class="primary-cta magnetic" id="release-direct-download" href="https://github.com/shuwei-ai/swai/releases/download/v1.0.12/Swai-1.0.12-unsigned.hap" target="_blank" rel="noopener noreferrer">
-                <span>下载 HAP</span>
-                <span class="cta-arrow" aria-hidden="true">→</span>
-              </a>
+              <span class="release-meta">最新版 <strong id="release-meta-version">v1.0.12</strong> · 未签名包（推荐用 <a class="inline-link" href="https://github.com/likuai2010/auto-installer" target="_blank" rel="noopener noreferrer">小白调试助手</a> 免 IDE 一键签名安装）</span>
+              <div class="release-actions">
+                <a class="ghost-cta magnetic" href="https://github.com/shuwei-ai/swai/blob/main/docs/install-guide.md" target="_blank" rel="noopener noreferrer">安装指南</a>
+                <a class="primary-cta magnetic" id="release-direct-download" href="https://github.com/shuwei-ai/swai/releases/download/v1.0.12/Swai-1.0.12-unsigned.hap" target="_blank" rel="noopener noreferrer">
+                  <span>下载 HAP</span>
+                  <span class="cta-arrow" aria-hidden="true">→</span>
+                </a>
+              </div>
             </div>
           </div>
 
@@ -476,6 +479,7 @@ node tools/fetch_deps.mjs
       <span>Swai · 枢维智能 · Apache-2.0</span>
       <div class="footer-links">
         <button class="footer-link-btn" type="button" data-open-community>交流群</button>
+        <a href="https://github.com/shuwei-ai/swai/blob/main/docs/install-guide.md" target="_blank" rel="noopener noreferrer">安装指南</a>
         <a href="https://github.com/shuwei-ai/swai" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/shuwei-ai/swai/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <a href="https://github.com/shuwei-ai/swai/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
