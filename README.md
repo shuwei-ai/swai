@@ -24,8 +24,8 @@
 欢迎加入 **Swai 交流群**，获取最新版本动态，交流 HarmonyOS NEXT 端侧智能体玩法、跨应用自动化配置、自定义 Skill / MCP 编写与问题反馈：
 
 <div align="center">
-  <img src="https://sba.aizhiguang.dpdns.org/img/20261221115819028179088.png" alt="Swai 交流群二维码" width="240" /><br />
-  <sub>扫码加入 Swai 交流群</sub>
+  <img src="https://sba.aizhiguang.dpdns.org/img/20261221115819028179088.png" alt="Swai 微信交流群二维码" width="240" /><br />
+  <sub>微信扫码加入 Swai 交流群</sub>
 </div>
 
 ---
