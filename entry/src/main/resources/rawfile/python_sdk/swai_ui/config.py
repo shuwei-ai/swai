@@ -24,7 +24,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "fail_fast": True,
         "confirm_on_commit": True,
         "jev_disambiguate": True,      # Auto-resolve AmbiguousMatchError via Jev when `intent` is provided
-        "jev_semantic_fallback": False,  # Semantic self-healing before StepTimeoutError (opt-in or per-call)
+        "jev_semantic_fallback": True,   # Semantic self-healing before StepTimeoutError when Jev is active
         "jev_min_confidence": 0.72,    # Confidence escalation threshold for System One actions
         "jev_max_candidates": 40,      # Max pruned interactive nodes sent to System One choice
         "pacing_overrides": {},  # Optional {"bundle.name": 0.35} seconds; zero hardcoded app names

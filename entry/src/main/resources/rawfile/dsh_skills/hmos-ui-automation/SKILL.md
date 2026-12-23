@@ -5,9 +5,10 @@ description: "基于统一原生 ui 工具（dumpLayout @ref/id/pagePath、直�
 
 # HarmonyOS NEXT UI 自动化操作规范
 
-## 入口
+## 入口与快慢分流
 - 优先调用 `ui(action="list_apps", contains_text="...")` 确认目标应用的真实鸿蒙包名（`bundleName`），禁止凭经验猜测 Android 包名。
-- 调用 `ui(action="launch_app", bundle_name="...")` 启动目标应用（自动解析 `mainAbility`，返回首屏交互树与 `@ref`，无需再多调一次 `dump_tree`）。
+- **Jev 已激活时的默认首选（最快路径）**：只要系统提示中标明 `[Jev System One: ACTIVE]` 且任务涉及 **≥2 步原生 App 操作**（打开应用、菜单导航、搜索、填表输入、开关设置等），**优先直接调用 `ui_fast_act(goal, bundle_name="...", launch_first=true, inputs={...})`**，由 System One 零主模型往返一口气跑完；仅当其返回 `LOW_CONFIDENCE`、`NEED_INPUT`、`STUCK`、`BLOCKED` 或 `CONFIRM_REQUIRED` 时，再切回下方的 `ui` / `capture_screen` 精操。
+- **单步直操或 Jev 未启用**：调用 `ui(action="launch_app", bundle_name="...")` 启动目标应用（自动解析 `mainAbility`，返回首屏交互树与 `@ref`，无需再多调一次 `dump_tree`）。
 
 ## 步骤
 1. **Tree-First 精准操作（复用状态，零重复 dump）**：

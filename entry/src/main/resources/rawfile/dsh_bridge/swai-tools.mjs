@@ -602,23 +602,32 @@ export function apply(ctx) {
     ctx.systemPrompt.section({
       name: 'tool:swai-environment',
       order: 400,
-      text: () => [
-        '# Mobile Host Capabilities & Web Navigation',
-        '- For viewing, opening, or interacting with webpages (including login pages, search engines, articles), ALWAYS prefer the in-app ArkWeb browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_act`, `browser_evaluate`, `browser_extract_text`). This activates the in-app ArkWeb overlay and performs resilient CDP automation. When Jev System One is enabled, use `browser_act(goal, inputs?)` for fast multi-step DOM navigation without per-step LLM round-trips.',
-        '- For WeChat Official Account formatting and draft publishing, use `wechat_render_article` and `wechat_post_draft`.',
-        '- Do NOT attempt to launch external browser apps (like com.huawei.hmos.browser) via shell commands or `ui(action="launch_app")` unless explicitly requested by the user.',
-        '- For HarmonyOS UI automation (works generically on ANY installed app without app-specific hardcoding): when Jev System One is enabled and the task is exploratory or needs rapid multi-step clicking/inputting on native apps, prefer `ui_fast_act(goal, bundle_name?, inputs?)` — a zero-CPython-startup direct System One micro-loop that outputs target node indices directly, supports safe 2-step macro-actions, and enforces deterministic high-risk word Floor + Fail-Closed confirmation. For single steps use `ui` (`list_apps`, `launch_app`, `find_and_click` with cached `@ref`/`id`/`text`, `input_text`, `wait_for_ui`, `run_sequence`). Whenever a task involves complex deterministic loops, list extraction, or custom branching, dynamically write and run a short Python script via `offline_code` using `import swai_ui as ui` (`ui.launch`, `ui.wait_click`, `ui.type_text`, `ui.wait_until`, `ui.dismiss_if_present`, `ui.assert_state`, `ui.confirm_required`, `ui.act(subgoal)`, `ui.judge(questions)`, `ui.locate_box()`, wrapped in `ui.run_skill`). Only call `ui(action="ocr")` or `capture_screen` when `TreeQuality` is `sparse`/`empty`, locating unlabeled icons, or recovering from a Fail-Fast diagnostic. After completing a repeatable multi-step UI task, use `ui_skill_save` (`inspect_trace` -> `save`) to save a reusable 5-section skill.',
-        '- For native HarmonyOS system capabilities (Calendar, System File Manager / Gallery, Flashlight/Torch, Device Status/Clipboard/Vibration/Screen, Location/Geocoding, Local System Notifications), use the unified `hmos_service` gateway tool instead of simulating taps in those system apps. Load the matching DSH skill (`hmos-calendar`, `hmos-files`, `hmos-notify`, `hmos-device`, `hmos-location`, `hmos-torch`) OR call `hmos_service({ service, action: "help" })` to inspect exact parameter schemas before calling unfamiliar actions.',
-        '- For inspecting the current device screen visually (e.g. unlabeled icons, Canvas/WebView/ad screens, or final visual verification), call `capture_screen`. Vision-capable models receive the clean full screenshot inline; text-only models receive the saved file path and can follow up with `ui(action="ocr")` or `ui(action="dump_tree")`.',
-        '- You have direct access to `glob` and `grep` (in-process native filesystem search), `read`/`write`/`edit` for workspace files, `bash` for HarmonyOS system commands (runs with `uid=2000` and automatically bridges `/data/storage/` sandbox paths via debug mount), `offline_code` for Python 3.13 / JS V8 execution (supports `code` or workspace `path`, `import hdc`, `import pip`, and `PIL`), `remote_bash` for multi-host remote Linux/macOS execution via SSH (call `remote_bash({ action: "list" })` / `action: "test"` / `server`), and `remote_adb` for controlling LAN Android phones running `adb tcpip 5555` (`action`: `list`, `test`, `exec`, `screenshot`, `ui_tree`, `tap`, `swipe`, `input_text`, `key`, `launch_app`, `pull`, `push`; never confuse remote Android tasks with local HarmonyOS `ui`/`capture_screen`).'
-      ].join('\n')
+      text: () => {
+        const jevActive = Boolean((process.env.SWAI_JEV_LOCAL_URL || '').trim());
+        const browserJevLine = jevActive
+          ? '- [Jev System One: ACTIVE] For viewing, opening, or interacting with webpages (including login pages, search engines, articles), ALWAYS prefer the in-app ArkWeb browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_act`, `browser_evaluate`, `browser_extract_text`). DEFAULT to `browser_act(goal, inputs?)` for any >=2-step webpage navigation/clicking/form-filling so System One completes it without per-step main-LLM round-trips; only fall back to manual `browser_snapshot`/`browser_click` when `browser_act` returns `LOW_CONFIDENCE`, `NEED_INPUT`, or `BLOCKED`.'
+          : '- For viewing, opening, or interacting with webpages (including login pages, search engines, articles), ALWAYS prefer the in-app ArkWeb browser tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_evaluate`, `browser_extract_text`). Note: Jev System One is currently INACTIVE, so do not call `browser_act` until enabled in settings.';
+        const uiJevLine = jevActive
+          ? '- [Jev System One: ACTIVE] For HarmonyOS UI automation (works generically on ANY installed app without app-specific hardcoding): DEFAULT to `ui_fast_act(goal, bundle_name?, launch_first=true, inputs?)` as the FIRST choice for any >=2-step native app task (launching, navigating menus, searching, filling preset inputs, toggling settings, or exploratory clicks) — it is a zero-CPython-startup direct System One micro-loop with 2-step macro batching and deterministic high-risk Floor + Fail-Closed confirmation. Only fall back to step-by-step `ui` (`list_apps`, `launch_app`, `find_and_click` with cached `@ref`/`id`/`text`, `input_text`, `wait_for_ui`, `run_sequence`) or `capture_screen` for single-step lookups or after `ui_fast_act` returns `LOW_CONFIDENCE`, `NEED_INPUT`, `STUCK`, `BLOCKED`, or `CONFIRM_REQUIRED`. For complex deterministic loops, list extraction, or custom branching, run a short Python script via `offline_code` using `import swai_ui as ui` (`ui.launch`, `ui.wait_click`, `ui.type_text`, `ui.wait_until`, `ui.dismiss_if_present`, `ui.assert_state`, `ui.confirm_required`, `ui.act(subgoal)`, `ui.judge(questions)`, `ui.locate_box()`, wrapped in `ui.run_skill`). Only call `ui(action="ocr")` or `capture_screen` when `TreeQuality` is `sparse`/`empty`, locating unlabeled icons, or recovering from a Fail-Fast diagnostic. After completing a repeatable multi-step UI task, use `ui_skill_save` (`inspect_trace` -> `save`) to save a reusable 5-section skill.'
+          : '- For HarmonyOS UI automation (works generically on ANY installed app without app-specific hardcoding): Jev System One is currently INACTIVE (skip `ui_fast_act` until enabled in settings). Use `ui` (`list_apps`, `launch_app`, `find_and_click` with cached `@ref`/`id`/`text`, `input_text`, `wait_for_ui`, `run_sequence`) for direct steps, or dynamically write and run a short Python script via `offline_code` using `import swai_ui as ui` (`ui.launch`, `ui.wait_click`, `ui.type_text`, `ui.wait_until`, `ui.dismiss_if_present`, `ui.assert_state`, `ui.confirm_required`, `ui.act(subgoal)`, `ui.judge(questions)`, `ui.locate_box()`, wrapped in `ui.run_skill`). Only call `ui(action="ocr")` or `capture_screen` when `TreeQuality` is `sparse`/`empty`, locating unlabeled icons, or recovering from a Fail-Fast diagnostic. After completing a repeatable multi-step UI task, use `ui_skill_save` (`inspect_trace` -> `save`) to save a reusable 5-section skill.';
+        return [
+          '# Mobile Host Capabilities & Web Navigation',
+          browserJevLine,
+          '- For WeChat Official Account formatting and draft publishing, use `wechat_render_article` and `wechat_post_draft`.',
+          '- Do NOT attempt to launch external browser apps (like com.huawei.hmos.browser) via shell commands or `ui(action="launch_app")` unless explicitly requested by the user.',
+          uiJevLine,
+          '- For native HarmonyOS system capabilities (Calendar, System File Manager / Gallery, Flashlight/Torch, Device Status/Clipboard/Vibration/Screen, Location/Geocoding, Local System Notifications), use the unified `hmos_service` gateway tool instead of simulating taps in those system apps. Load the matching DSH skill (`hmos-calendar`, `hmos-files`, `hmos-notify`, `hmos-device`, `hmos-location`, `hmos-torch`) OR call `hmos_service({ service, action: "help" })` to inspect exact parameter schemas before calling unfamiliar actions.',
+          '- For inspecting the current device screen visually (e.g. unlabeled icons, Canvas/WebView/ad screens, or final visual verification), call `capture_screen`. Vision-capable models receive the clean full screenshot inline; text-only models receive the saved file path and can follow up with `ui(action="ocr")` or `ui(action="dump_tree")`.',
+          '- You have direct access to `glob` and `grep` (in-process native filesystem search), `read`/`write`/`edit` for workspace files, `bash` for HarmonyOS system commands (runs with `uid=2000` and automatically bridges `/data/storage/` sandbox paths via debug mount), `offline_code` for Python 3.13 / JS V8 execution (supports `code` or workspace `path`, `import hdc`, `import pip`, and `PIL`), `remote_bash` for multi-host remote Linux/macOS execution via SSH (call `remote_bash({ action: "list" })` / `action: "test"` / `server`), and `remote_adb` for controlling LAN Android phones running `adb tcpip 5555` (`action`: `list`, `test`, `exec`, `screenshot`, `ui_tree`, `tap`, `swipe`, `input_text`, `key`, `launch_app`, `pull`, `push`; never confuse remote Android tasks with local HarmonyOS `ui`/`capture_screen`).'
+        ].join('\n');
+      }
     });
   }
 
   // 1. UI Automation Tool (`ui`)
   ctx.tools.register(defineTool({
     name: 'ui',
-    description: 'Unified native HarmonyOS UI automation tool backed by uitest/uinput and direct-file CoreVision OCR. Launches apps (returns initial interactive tree), reuses cached @ref coordinates without redundant re-dumps, types Chinese/UTF-8 text (including RichEditor), batches multi-step flows via `run_sequence`, and waits locally via `wait_for_ui`.',
+    description: 'Unified native HarmonyOS UI automation tool backed by uitest/uinput and direct-file CoreVision OCR. Launches apps (returns initial interactive tree), reuses cached @ref coordinates without redundant re-dumps, types Chinese/UTF-8 text (including RichEditor), batches multi-step flows via `run_sequence`, and waits locally via `wait_for_ui`. For >=2-step native app tasks when Jev System One is active, prefer `ui_fast_act` first.',
     parameters: {
       action: {
         type: 'string',
@@ -711,7 +720,7 @@ export function apply(ctx) {
       },
       auto_send: { type: 'boolean', description: 'Submit with Enter/Send after typing preset text when not using a follow-up button macro (default false)' },
       max_steps: { type: 'number', description: 'Max System One micro-steps (default 6, range 1-12)' },
-      min_confidence: { type: 'number', description: 'Confidence threshold below which control escalates back to main agent (default 0.72)' },
+      min_confidence: { type: 'number', description: 'Confidence threshold below which control escalates back to main agent (default 0.62)' },
       allow_macro: { type: 'boolean', description: 'Allow single-pass 2-step same-screen macro-actions batched into run_sequence (default true)' },
       confirm_on_risk: { type: 'boolean', description: 'Enforce deterministic high-risk label Floor + Jev Fail-Closed risk guard (default true)' }
     },
@@ -734,7 +743,7 @@ export function apply(ctx) {
       const maxSteps = Math.min(12, Math.max(1, Number(args?.max_steps || 6)));
       const minConf = typeof args?.min_confidence === 'number' && Number.isFinite(args.min_confidence)
         ? Math.min(0.99, Math.max(0.3, args.min_confidence))
-        : 0.72;
+        : 0.62;
       const presetInputs = (args?.inputs && typeof args.inputs === 'object' && !Array.isArray(args.inputs))
         ? args.inputs
         : {};
@@ -839,14 +848,20 @@ export function apply(ctx) {
         }
         if (allowMacro && state.nodes.length >= 2) {
           const followCriteria = { __NONE__: '无连贯同屏第二步（默认选此项）' };
-          for (const [k, v] of Object.entries(criteria)) {
-            if (k.startsWith('n')) followCriteria[k] = v;
+          let followCount = 0;
+          for (let i = 0; i < state.nodes.length && followCount < 16; i++) {
+            const n = state.nodes[i];
+            if (n.isInput || !n.clickable) continue;
+            followCriteria[`n${i}`] = n.label.slice(0, 32);
+            followCount += 1;
           }
-          questions.follow_up = {
-            type: 'choice',
-            instructions: '仅当 next_action 不会跳页且当前屏存在明确安全的紧邻第二步（如输入后立刻点同屏“搜索”按钮）时，选出该第二步控件编号；否则务必选 __NONE__。',
-            criteria: followCriteria
-          };
+          if (followCount > 0) {
+            questions.follow_up = {
+              type: 'choice',
+              instructions: '仅当 next_action 不会跳页且当前屏存在明确安全的紧邻第二步（如输入后立刻点同屏“搜索”按钮）时，选出该第二步控件编号；否则务必选 __NONE__。',
+              criteria: followCriteria
+            };
+          }
         }
 
         const jevRes = await callLocalJevProxy({ state_text: stateText, questions }, exec?.signal, 10000);
@@ -1600,7 +1615,7 @@ export function apply(ctx) {
       const maxSteps = Math.min(12, Math.max(1, Number(args?.max_steps || 6)));
       const minConf = typeof args?.min_confidence === 'number' && Number.isFinite(args.min_confidence)
         ? Math.min(0.99, Math.max(0.3, args.min_confidence))
-        : 0.72;
+        : 0.62;
       const presetInputs = (args?.inputs && typeof args.inputs === 'object' && !Array.isArray(args.inputs))
         ? args.inputs
         : {};

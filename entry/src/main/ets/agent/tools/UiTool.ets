@@ -29,6 +29,15 @@ const CAREFUL_BUNDLES: Set<string> = new Set<string>([
   'com.taobao.taobao4hmos'
 ]);
 
+interface NativeBurstStep {
+  cmd: string;
+  label: string;
+  delayMs: number;
+  tapX: number;
+  tapY: number;
+  isTap: boolean;
+}
+
 export class UiTool {
   private static lastTree: UiTreeParseResult | null = null;
   private static lastTreeMs: number = 0;
@@ -210,8 +219,18 @@ export class UiTool {
     return res.output;
   }
 
-  private static async dumpAndParse(includeAll: boolean = false, bundleName?: string): Promise<UiTreeParseResult> {
-    const rawJson = await UiTool.execDumpLayout(bundleName);
+  private static buildDumpLayoutCmd(bundleName?: string): string {
+    const reqBundle = (bundleName ?? '').trim();
+    const useBundleFallback = reqBundle.length > 0 && reqBundle !== 'com.ohos.sceneboard' && !reqBundle.includes('sceneboard');
+    if (UiTool.supportsMergeFalse === true) {
+      return `rm -f ${LAYOUT_DUMP_PATH} && ((uitest dumpLayout -m false -p ${LAYOUT_DUMP_PATH} >/dev/null 2>&1 && test -s ${LAYOUT_DUMP_PATH}) || uitest dumpLayout -p ${LAYOUT_DUMP_PATH} >/dev/null 2>&1) && cat ${LAYOUT_DUMP_PATH}`;
+    }
+    return useBundleFallback
+      ? `rm -f ${LAYOUT_DUMP_PATH} && ((uitest dumpLayout -b ${UiTool.shellSingleQuote(reqBundle)} -p ${LAYOUT_DUMP_PATH} >/dev/null 2>&1 && test -s ${LAYOUT_DUMP_PATH}) || uitest dumpLayout -p ${LAYOUT_DUMP_PATH} >/dev/null 2>&1) && cat ${LAYOUT_DUMP_PATH}`
+      : `rm -f ${LAYOUT_DUMP_PATH} && uitest dumpLayout -p ${LAYOUT_DUMP_PATH} >/dev/null 2>&1 && cat ${LAYOUT_DUMP_PATH}`;
+  }
+
+  private static parseAndCacheLayout(rawJson: string, includeAll: boolean = false, bundleName?: string): UiTreeParseResult {
     const capsule = ThinkingCapsuleManager.getInstance();
     const capsuleVisible = capsule.isCapsuleVisible();
     const pipWindowId = capsule.getPiPWindowId();
@@ -228,6 +247,49 @@ export class UiTool {
       UiTool.lastScreenH = filtered.screenHeight;
     }
     return filtered;
+  }
+
+  private static async dumpAndParse(includeAll: boolean = false, bundleName?: string): Promise<UiTreeParseResult> {
+    const rawJson = await UiTool.execDumpLayout(bundleName);
+    return UiTool.parseAndCacheLayout(rawJson, includeAll, bundleName);
+  }
+
+  /**
+   * Executes a fast native UI action and captures the post-action layout tree in a single
+   * compound shell roundtrip (eliminating a full Bridge/Shell fork + IPC cycle).
+   */
+  private static async execActionWithPostFeedback(
+    actionCmd: string,
+    bundleName: string | undefined,
+    beforeTree: UiTreeParseResult | null,
+    timeoutSec: number = 14
+  ): Promise<string> {
+    if (UiTool.supportsMergeFalse === null) {
+      const res = await BridgeController.getInstance().exec(actionCmd, '', Math.min(timeoutSec, 10));
+      if (!res.ok) {
+        throw new Error(res.error.length > 0 ? res.error : `Command '${actionCmd}' failed (exit ${res.exitCode})`);
+      }
+      return await UiTool.capturePostActionFeedback(bundleName, beforeTree);
+    }
+    const settleSec = (POST_ACTION_SETTLE_MS / 1000).toFixed(2);
+    const dumpCmd = UiTool.buildDumpLayoutCmd(bundleName);
+    const compoundCmd = `(${actionCmd}) || exit 97; sleep ${settleSec}; ${dumpCmd}`;
+    const res = await BridgeController.getInstance().exec(compoundCmd, '', timeoutSec);
+    if (!res.ok && res.exitCode === 97) {
+      throw new Error(res.error.length > 0 ? res.error : `Command '${actionCmd}' failed (exit 97)`);
+    }
+    const rawJson = res.output.trim();
+    if (rawJson.length === 0) {
+      UiTool.invalidateTreeCache();
+      return '';
+    }
+    try {
+      const tree = UiTool.parseAndCacheLayout(rawJson, false, bundleName);
+      return UiTool.formatPostActionSummary(tree, beforeTree);
+    } catch (_err) {
+      UiTool.invalidateTreeCache();
+      return '';
+    }
   }
 
   private static async applyAppPace(bundleName?: string): Promise<void> {
@@ -275,6 +337,13 @@ export class UiTool {
     };
   }
 
+  private static buildClickCmd(rx: number, ry: number, mode: string): string {
+    const subCmd = mode === 'double' ? 'doubleClick' : (mode === 'long' ? 'longClick' : 'click');
+    return (subCmd === 'click')
+      ? `uinput -T -c ${rx} ${ry} >/dev/null 2>&1 || uitest uiInput click ${rx} ${ry} >/dev/null 2>&1`
+      : `uitest uiInput ${subCmd} ${rx} ${ry}`;
+  }
+
   private static async runUiClick(x: number, y: number, mode: string): Promise<string> {
     const rx = Math.round(x);
     const ry = Math.round(y);
@@ -285,14 +354,38 @@ export class UiTool {
       hidCapsule = await capsule.temporaryHideForAction('click_collision');
     }
     try {
-      const cmd = (subCmd === 'click')
-        ? `uinput -T -c ${rx} ${ry} >/dev/null 2>&1 || uitest uiInput click ${rx} ${ry} >/dev/null 2>&1`
-        : `uitest uiInput ${subCmd} ${rx} ${ry}`;
+      const cmd = UiTool.buildClickCmd(rx, ry, mode);
       const res = await BridgeController.getInstance().exec(cmd, '', 8);
       if (!res.ok) {
         throw new Error(res.error.length > 0 ? res.error : `Command '${cmd}' failed (exit ${res.exitCode})`);
       }
       return `${subCmd} at (${rx}, ${ry})`;
+    } finally {
+      if (hidCapsule) {
+        capsule.restoreAfterTemporaryHide();
+      }
+    }
+  }
+
+  private static async runUiClickWithFeedback(
+    x: number,
+    y: number,
+    mode: string,
+    bundleName: string | undefined,
+    beforeTree: UiTreeParseResult | null
+  ): Promise<[string, string]> {
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    const subCmd = mode === 'double' ? 'doubleClick' : (mode === 'long' ? 'longClick' : 'click');
+    const capsule = ThinkingCapsuleManager.getInstance();
+    let hidCapsule = false;
+    if (capsule.pointHitsCapsule(rx, ry, 18)) {
+      hidCapsule = await capsule.temporaryHideForAction('click_collision');
+    }
+    try {
+      const cmd = UiTool.buildClickCmd(rx, ry, mode);
+      const feedback = await UiTool.execActionWithPostFeedback(cmd, bundleName, beforeTree, 14);
+      return [`${subCmd} at (${rx}, ${ry})`, feedback];
     } finally {
       if (hidCapsule) {
         capsule.restoreAfterTemporaryHide();
@@ -601,12 +694,17 @@ export class UiTool {
             const matchedLine = ocrRes.lines.find((l) => l.text.toLowerCase().includes(queryText));
             if (matchedLine) {
               await UiTool.applyAppPace(tree.activeBundle || bundleName);
-              const clickMsg = await UiTool.runUiClick(matchedLine.cx, matchedLine.cy, mode);
+              let clickMsg = '';
               let feedback = '';
               if (skipFeedback) {
+                clickMsg = await UiTool.runUiClick(matchedLine.cx, matchedLine.cy, mode);
                 UiTool.invalidateTreeCache();
               } else {
-                feedback = await UiTool.capturePostActionFeedback(tree.activeBundle || bundleName, tree);
+                const pair = await UiTool.runUiClickWithFeedback(
+                  matchedLine.cx, matchedLine.cy, mode, tree.activeBundle || bundleName, tree
+                );
+                clickMsg = pair[0];
+                feedback = pair[1];
               }
               return UiTool.ok(
                 toolCallId,
@@ -625,17 +723,27 @@ export class UiTool {
     }
 
     await UiTool.applyAppPace(target.bundleName || tree.activeBundle || bundleName);
-    const clickMsg = await UiTool.runUiClick(target.bounds.cx, target.bounds.cy, mode);
-    if (target.text === '发送' || target.description === '发送') {
-      try {
-        await BridgeController.getInstance().exec('uitest uiInput keyEvent 2054 >/dev/null 2>&1', '', 4);
-      } catch (_e) {}
-    }
+    const isSendBtn = target.text === '发送' || target.description === '发送';
+    let clickMsg = '';
     let feedback = '';
-    if (skipFeedback) {
-      UiTool.invalidateTreeCache();
+    if (skipFeedback || isSendBtn) {
+      clickMsg = await UiTool.runUiClick(target.bounds.cx, target.bounds.cy, mode);
+      if (isSendBtn) {
+        try {
+          await BridgeController.getInstance().exec('uitest uiInput keyEvent 2054 >/dev/null 2>&1', '', 4);
+        } catch (_e) {}
+      }
+      if (skipFeedback) {
+        UiTool.invalidateTreeCache();
+      } else {
+        feedback = await UiTool.capturePostActionFeedback(target.bundleName || tree.activeBundle || bundleName, tree);
+      }
     } else {
-      feedback = await UiTool.capturePostActionFeedback(target.bundleName || tree.activeBundle || bundleName, tree);
+      const pair = await UiTool.runUiClickWithFeedback(
+        target.bounds.cx, target.bounds.cy, mode, target.bundleName || tree.activeBundle || bundleName, tree
+      );
+      clickMsg = pair[0];
+      feedback = pair[1];
     }
     return UiTool.ok(toolCallId, `Clicked -> ${clickMsg}\nElement: ${UiLayoutParser.formatNodeLine(target)}${feedback}`);
   }
@@ -650,13 +758,13 @@ export class UiTool {
     const beforeTree = UiTool.getFreshCachedTree(bundleName);
     await UiTool.applyAppPace(bundleName);
     const mode = typeof args['click_mode'] === 'string' ? args['click_mode'] as string : 'click';
-    const clickMsg = await UiTool.runUiClick(x, y, mode);
     if (args['skip_feedback'] === true) {
+      const clickMsg = await UiTool.runUiClick(x, y, mode);
       UiTool.invalidateTreeCache();
       return UiTool.ok(toolCallId, clickMsg);
     }
-    const feedback = await UiTool.capturePostActionFeedback(bundleName, beforeTree);
-    return UiTool.ok(toolCallId, `${clickMsg}${feedback}`);
+    const pair = await UiTool.runUiClickWithFeedback(x, y, mode, bundleName, beforeTree);
+    return UiTool.ok(toolCallId, `${pair[0]}${pair[1]}`);
   }
 
   private static findEditableNode(nodes: UiNode[]): UiNode | undefined {
@@ -784,16 +892,21 @@ export class UiTool {
     const bundleName = typeof args['bundle_name'] === 'string' ? (args['bundle_name'] as string).trim() : undefined;
     const beforeTree = UiTool.getFreshCachedTree(bundleName);
     await UiTool.applyAppPace(bundleName);
-    const res = await BridgeController.getInstance().exec(`uinput -T -m ${x1} ${y1} ${x2} ${y2} ${durationMs}`, '', 10);
-    if (!res.ok) {
-      return UiTool.fail(toolCallId, res.error.length > 0 ? res.error : `Swipe failed (exit ${res.exitCode})`, res.output);
-    }
+    const swipeCmd = `uinput -T -m ${x1} ${y1} ${x2} ${y2} ${durationMs}`;
     if (args['skip_feedback'] === true) {
+      const res = await BridgeController.getInstance().exec(swipeCmd, '', 10);
+      if (!res.ok) {
+        return UiTool.fail(toolCallId, res.error.length > 0 ? res.error : `Swipe failed (exit ${res.exitCode})`, res.output);
+      }
       UiTool.invalidateTreeCache();
       return UiTool.ok(toolCallId, `Swiped (${x1},${y1}) -> (${x2},${y2}) in ${durationMs}ms${dirLabel}`);
     }
-    const feedback = await UiTool.capturePostActionFeedback(bundleName, beforeTree);
-    return UiTool.ok(toolCallId, `Swiped (${x1},${y1}) -> (${x2},${y2}) in ${durationMs}ms${dirLabel}${feedback}`);
+    try {
+      const feedback = await UiTool.execActionWithPostFeedback(swipeCmd, bundleName, beforeTree, 15);
+      return UiTool.ok(toolCallId, `Swiped (${x1},${y1}) -> (${x2},${y2}) in ${durationMs}ms${dirLabel}${feedback}`);
+    } catch (err) {
+      return UiTool.fail(toolCallId, String(err));
+    }
   }
 
   private static async handleKeyEvent(
@@ -804,16 +917,20 @@ export class UiTool {
   ): Promise<ToolResult> {
     const beforeTree = UiTool.getFreshCachedTree();
     const cmd = `uinput -K -d ${keyCode} -u ${keyCode} >/dev/null 2>&1 || uitest uiInput keyEvent ${keyName} >/dev/null 2>&1`;
-    const res = await BridgeController.getInstance().exec(cmd, '', 8);
-    if (!res.ok) {
-      return UiTool.fail(toolCallId, res.error.length > 0 ? res.error : `${keyName} key event failed`, res.output);
-    }
     if (skipFeedback) {
+      const res = await BridgeController.getInstance().exec(cmd, '', 8);
+      if (!res.ok) {
+        return UiTool.fail(toolCallId, res.error.length > 0 ? res.error : `${keyName} key event failed`, res.output);
+      }
       UiTool.invalidateTreeCache();
       return UiTool.ok(toolCallId, `Sent key event: ${keyName}`);
     }
-    const feedback = await UiTool.capturePostActionFeedback(undefined, beforeTree);
-    return UiTool.ok(toolCallId, `Sent key event: ${keyName}${feedback}`);
+    try {
+      const feedback = await UiTool.execActionWithPostFeedback(cmd, undefined, beforeTree, 14);
+      return UiTool.ok(toolCallId, `Sent key event: ${keyName}${feedback}`);
+    } catch (err) {
+      return UiTool.fail(toolCallId, String(err));
+    }
   }
 
   private static computeActionEffect(before: UiTreeParseResult | null, after: UiTreeParseResult): string {
@@ -872,8 +989,134 @@ export class UiTool {
   }
 
   /**
+   * Builds a pure-native shell command for a burst-eligible sequence step (no tree lookup,
+   * no when_text guard, no careful-bundle pacing). Returns null if the step must run dynamically.
+   */
+  private static tryBuildNativeBurstStep(step: Record<string, Object>, stepIndex: number): NativeBurstStep | null {
+    const whenText = typeof step['when_text'] === 'string' ? (step['when_text'] as string).trim() : '';
+    if (whenText.length > 0) {
+      return null;
+    }
+    const op = typeof step['op'] === 'string' ? (step['op'] as string).trim().toLowerCase() : '';
+    const delayMs = typeof step['delay_ms'] === 'number'
+      ? Math.max(30, Math.min(3000, step['delay_ms'] as number)) : SEQUENCE_DEFAULT_DELAY_MS;
+
+    if (op === 'tap') {
+      const x = step['x'];
+      const y = step['y'];
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return null;
+      }
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      return {
+        cmd: UiTool.buildClickCmd(rx, ry, 'click'),
+        label: `[${stepIndex + 1}] tap(click at (${rx}, ${ry})) -> OK (burst)`,
+        delayMs: delayMs,
+        tapX: rx,
+        tapY: ry,
+        isTap: true
+      };
+    }
+
+    if (op === 'scroll' || op === 'swipe') {
+      const rawDur = typeof step['duration_ms'] === 'number' && Number.isFinite(step['duration_ms'] as number)
+        ? Math.round(step['duration_ms'] as number) : 320;
+      const durationMs = Math.max(100, Math.min(3000, rawDur));
+      let x1 = typeof step['x1'] === 'number' ? Math.round(step['x1'] as number) : -1;
+      let y1 = typeof step['y1'] === 'number' ? Math.round(step['y1'] as number) : -1;
+      let x2 = typeof step['x2'] === 'number' ? Math.round(step['x2'] as number) : -1;
+      let y2 = typeof step['y2'] === 'number' ? Math.round(step['y2'] as number) : -1;
+      let desc = 'coords';
+      if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0) {
+        const dir = (typeof step['direction'] === 'string' ? step['direction'] as string : 'up').trim().toLowerCase();
+        if (dir !== 'up' && dir !== 'down' && dir !== 'left' && dir !== 'right') {
+          return null;
+        }
+        const w = UiTool.lastScreenW;
+        const h = UiTool.lastScreenH;
+        if (dir === 'up') {
+          x1 = Math.round(w * 0.5); y1 = Math.round(h * 0.78); x2 = Math.round(w * 0.5); y2 = Math.round(h * 0.25);
+        } else if (dir === 'down') {
+          x1 = Math.round(w * 0.5); y1 = Math.round(h * 0.25); x2 = Math.round(w * 0.5); y2 = Math.round(h * 0.78);
+        } else if (dir === 'left') {
+          x1 = Math.round(w * 0.85); y1 = Math.round(h * 0.5); x2 = Math.round(w * 0.15); y2 = Math.round(h * 0.5);
+        } else {
+          x1 = Math.round(w * 0.15); y1 = Math.round(h * 0.5); x2 = Math.round(w * 0.85); y2 = Math.round(h * 0.5);
+        }
+        desc = dir;
+      }
+      return {
+        cmd: `uinput -T -m ${x1} ${y1} ${x2} ${y2} ${durationMs}`,
+        label: `[${stepIndex + 1}] ${op}(${desc}) -> OK (burst)`,
+        delayMs: delayMs,
+        tapX: 0,
+        tapY: 0,
+        isTap: false
+      };
+    }
+
+    if (op === 'back') {
+      return {
+        cmd: 'uinput -K -d 2 -u 2 >/dev/null 2>&1 || uitest uiInput keyEvent Back >/dev/null 2>&1',
+        label: `[${stepIndex + 1}] key(Back) -> OK (burst)`,
+        delayMs: delayMs,
+        tapX: 0,
+        tapY: 0,
+        isTap: false
+      };
+    }
+
+    if (op === 'home') {
+      return {
+        cmd: 'uinput -K -d 1 -u 1 >/dev/null 2>&1 || uitest uiInput keyEvent Home >/dev/null 2>&1',
+        label: `[${stepIndex + 1}] key(Home) -> OK (burst)`,
+        delayMs: delayMs,
+        tapX: 0,
+        tapY: 0,
+        isTap: false
+      };
+    }
+
+    if (op === 'key') {
+      const keyName = typeof step['key'] === 'string' ? (step['key'] as string).trim() : 'Back';
+      if (!/^[A-Za-z0-9_]+$/.test(keyName)) {
+        return null;
+      }
+      return {
+        cmd: `uitest uiInput keyEvent ${keyName}`,
+        label: `[${stepIndex + 1}] key(${keyName}) -> OK (burst)`,
+        delayMs: delayMs,
+        tapX: 0,
+        tapY: 0,
+        isTap: false
+      };
+    }
+
+    if (op === 'wait') {
+      const waitTarget = typeof step['target'] === 'string' ? (step['target'] as string).trim() : '';
+      if (waitTarget.length > 0) {
+        return null;
+      }
+      const timeoutMs = typeof step['timeout_ms'] === 'number'
+        ? Math.max(100, Math.min(10000, step['timeout_ms'] as number)) : 2000;
+      return {
+        cmd: `sleep ${(timeoutMs / 1000).toFixed(2)}`,
+        label: `[${stepIndex + 1}] wait(${timeoutMs}ms) -> OK (burst)`,
+        delayMs: 0,
+        tapX: 0,
+        tapY: 0,
+        isTap: false
+      };
+    }
+
+    return null;
+  }
+
+  /**
    * Executes a local multi-step micro-plan without intermediate cloud LLM roundtrips.
-   * Reuses tree state where safe and fails fast on missing selectors or failed assertions.
+   * Batches consecutive pure-native steps into single-roundtrip shell bursts for maximum speed,
+   * reuses tree state where safe, and fails fast on missing selectors or failed assertions.
    */
   private static async handleRunSequence(toolCallId: string, args: Record<string, Object>): Promise<ToolResult> {
     const rawSteps = args['steps'];
@@ -886,11 +1129,73 @@ export class UiTool {
     }
 
     const bundleName = typeof args['bundle_name'] === 'string' ? (args['bundle_name'] as string).trim() : undefined;
+    const isCarefulBundle = bundleName !== undefined && CAREFUL_BUNDLES.has(bundleName);
     const executedSteps: string[] = [];
     let stopReason: string | null = null;
+    let postFeedback: string | null = null;
     const initialTree = UiTool.getFreshCachedTree(bundleName);
 
     for (let i = 0; i < steps.length; i++) {
+      // Fast Action Burst: coalesce >=2 consecutive pure-native steps into one compound shell exec.
+      if (!isCarefulBundle) {
+        const burst: NativeBurstStep[] = [];
+        for (let j = i; j < steps.length; j++) {
+          const item = UiTool.tryBuildNativeBurstStep(steps[j], j);
+          if (!item) {
+            break;
+          }
+          burst.push(item);
+        }
+        if (burst.length >= 2) {
+          const burstEnd = i + burst.length;
+          const cmdParts: string[] = [];
+          const capsule = ThinkingCapsuleManager.getInstance();
+          let needsHideCapsule = false;
+          for (let b = 0; b < burst.length; b++) {
+            const item = burst[b];
+            if (item.isTap && capsule.pointHitsCapsule(item.tapX, item.tapY, 18)) {
+              needsHideCapsule = true;
+            }
+            cmdParts.push(`(${item.cmd})`);
+            if (b < burst.length - 1 && item.delayMs > 0) {
+              cmdParts.push(`sleep ${(item.delayMs / 1000).toFixed(2)}`);
+            }
+          }
+          const burstCmd = cmdParts.join(' && ');
+          let hidCapsule = false;
+          if (needsHideCapsule) {
+            hidCapsule = await capsule.temporaryHideForAction('click_collision');
+          }
+          try {
+            if (burstEnd === steps.length && UiTool.supportsMergeFalse !== null) {
+              postFeedback = await UiTool.execActionWithPostFeedback(burstCmd, bundleName, initialTree, 20);
+            } else {
+              const bRes = await BridgeController.getInstance().exec(burstCmd, '', 16);
+              if (!bRes.ok) {
+                throw new Error(bRes.error.length > 0 ? bRes.error : `Action burst failed (exit ${bRes.exitCode})`);
+              }
+              UiTool.invalidateTreeCache();
+            }
+            for (let b = 0; b < burst.length; b++) {
+              executedSteps.push(burst[b].label);
+            }
+          } catch (err) {
+            stopReason = `Steps ${i + 1}-${burstEnd} (burst) exception: ${String(err)}`;
+            break;
+          } finally {
+            if (hidCapsule) {
+              capsule.restoreAfterTemporaryHide();
+            }
+          }
+          const lastDelay = burst[burst.length - 1].delayMs;
+          i = burstEnd - 1;
+          if (i < steps.length - 1 && lastDelay > 0) {
+            await new Promise<void>((r) => setTimeout(r, lastDelay));
+          }
+          continue;
+        }
+      }
+
       const step = steps[i];
       const op = typeof step['op'] === 'string' ? (step['op'] as string).trim().toLowerCase() : '';
       const whenText = typeof step['when_text'] === 'string' ? (step['when_text'] as string).trim() : '';
@@ -998,7 +1303,12 @@ export class UiTool {
           case 'back':
           case 'home': {
             const keyName = op === 'back' ? 'Back' : (op === 'home' ? 'Home' : (typeof step['key'] === 'string' ? (step['key'] as string).trim() : 'Back'));
-            await BridgeController.getInstance().exec(`uitest uiInput keyEvent ${keyName}`, '', 8);
+            const keyCmd = op === 'back'
+              ? 'uinput -K -d 2 -u 2 >/dev/null 2>&1 || uitest uiInput keyEvent Back >/dev/null 2>&1'
+              : (op === 'home'
+                ? 'uinput -K -d 1 -u 1 >/dev/null 2>&1 || uitest uiInput keyEvent Home >/dev/null 2>&1'
+                : `uitest uiInput keyEvent ${keyName}`);
+            await BridgeController.getInstance().exec(keyCmd, '', 8);
             UiTool.invalidateTreeCache();
             executedSteps.push(`[${i + 1}] key(${keyName}) -> OK`);
             break;
@@ -1065,11 +1375,13 @@ export class UiTool {
       }
     }
 
-    const postFeedback = await UiTool.capturePostActionFeedback(bundleName, initialTree);
+    const finalFeedback = postFeedback !== null
+      ? postFeedback
+      : await UiTool.capturePostActionFeedback(bundleName, initialTree);
     const header = stopReason
       ? `[SEQUENCE STOPPED] ${stopReason} (${executedSteps.length}/${steps.length} done)`
       : `[SEQUENCE COMPLETED] ${steps.length}/${steps.length} steps executed locally.`;
-    const out = `${header}\n\nLog:\n${executedSteps.join('\n')}${postFeedback}`;
+    const out = `${header}\n\nLog:\n${executedSteps.join('\n')}${finalFeedback}`;
     return stopReason ? UiTool.fail(toolCallId, stopReason, out) : UiTool.ok(toolCallId, out);
   }
 
