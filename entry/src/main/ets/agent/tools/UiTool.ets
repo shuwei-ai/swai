@@ -21,6 +21,12 @@ const POST_ACTION_SETTLE_MS: number = 150;
 const SEQUENCE_DEFAULT_DELAY_MS: number = 150;
 const LAUNCH_SETTLE_MS: number = 350;
 const CLONE_CHOOSER_SETTLE_MS: number = 450;
+// Micro-displacement short press for default click: avoids instant DOWN/UP being dropped
+// by self-drawn Flutter/XComponent gesture arenas (e.g. WeChat oh_flutter search results)
+// while staying well below touch-slop (~18dp) and long-press (~500ms) thresholds.
+const TAP_MICRO_DX: number = 4;
+const TAP_MICRO_DY: number = 2;
+const TAP_DURATION_MS: number = 120;
 const CAREFUL_BUNDLES: Set<string> = new Set<string>([
   'com.tencent.wechat',
   'com.xingin.xhs_hos',
@@ -339,9 +345,12 @@ export class UiTool {
 
   private static buildClickCmd(rx: number, ry: number, mode: string): string {
     const subCmd = mode === 'double' ? 'doubleClick' : (mode === 'long' ? 'longClick' : 'click');
-    return (subCmd === 'click')
-      ? `uinput -T -c ${rx} ${ry} >/dev/null 2>&1 || uitest uiInput click ${rx} ${ry} >/dev/null 2>&1`
-      : `uitest uiInput ${subCmd} ${rx} ${ry}`;
+    if (subCmd === 'click') {
+      const ex = rx + TAP_MICRO_DX;
+      const ey = ry + TAP_MICRO_DY;
+      return `uinput -T -m ${rx} ${ry} ${ex} ${ey} ${TAP_DURATION_MS} >/dev/null 2>&1 || uinput -T -c ${rx} ${ry} >/dev/null 2>&1 || uitest uiInput click ${rx} ${ry} >/dev/null 2>&1`;
+    }
+    return `uitest uiInput ${subCmd} ${rx} ${ry}`;
   }
 
   private static async runUiClick(x: number, y: number, mode: string): Promise<string> {

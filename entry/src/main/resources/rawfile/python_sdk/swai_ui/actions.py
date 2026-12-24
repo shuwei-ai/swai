@@ -82,6 +82,11 @@ def launch(bundle: str, clone_index: int = 0, auto_select_clone: bool = True) ->
     return res
 
 
+_TAP_MICRO_DX = 4
+_TAP_MICRO_DY = 2
+_TAP_DURATION_MS = 120
+
+
 def tap(x: int, y: int, mode: str = "click", bundle: Optional[str] = None) -> None:
     check_user_abort()
     apply_pacing(bundle)
@@ -91,7 +96,12 @@ def tap(x: int, y: int, mode: str = "click", bundle: Optional[str] = None) -> No
     elif mode == "long":
         cmd = f"uitest uiInput longClick {rx} {ry} >/dev/null 2>&1"
     else:
-        cmd = f"uinput -T -c {rx} {ry} >/dev/null 2>&1 || uitest uiInput click {rx} {ry} >/dev/null 2>&1"
+        ex, ey = rx + _TAP_MICRO_DX, ry + _TAP_MICRO_DY
+        cmd = (
+            f"uinput -T -m {rx} {ry} {ex} {ey} {_TAP_DURATION_MS} >/dev/null 2>&1"
+            f" || uinput -T -c {rx} {ry} >/dev/null 2>&1"
+            f" || uitest uiInput click {rx} {ry} >/dev/null 2>&1"
+        )
     ok, _out, err = get_transport().shell(cmd, timeout_sec=8.0)
     if not ok:
         raise UiError(f"tap({rx},{ry}) failed: {err}")

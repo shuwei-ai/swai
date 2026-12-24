@@ -159,7 +159,22 @@ class SwaiUiSdkTest(unittest.TestCase):
         # Clicking "周杰伦" must pick the aggregated result row, NOT the TextInput search box!
         hit = ui.wait_click(text="周杰伦", bundle="com.example.newapp")
         self.assertEqual(hit.node.node_id, "result_row_0")
-        self.assertTrue(any("uinput -T -c 628 440" in c for c in tr.shell_cmds))
+        self.assertTrue(any("uinput -T -m 628 440 632 442 120" in c for c in tr.shell_cmds))
+
+    def test_tap_modes_use_timed_micro_press_and_variants(self) -> None:
+        tr = MockTransport(tree_json=SAMPLE_FULL_TREE)
+        ui.set_transport(tr)
+
+        ui.tap(500, 800)
+        ui.tap(500, 800, mode="double")
+        ui.tap(500, 800, mode="long")
+
+        self.assertEqual(len(tr.shell_cmds), 3)
+        self.assertIn("uinput -T -m 500 800 504 802 120", tr.shell_cmds[0])
+        self.assertIn("|| uinput -T -c 500 800", tr.shell_cmds[0])
+        self.assertIn("|| uitest uiInput click 500 800", tr.shell_cmds[0])
+        self.assertIn("uitest uiInput doubleClick 500 800", tr.shell_cmds[1])
+        self.assertIn("uitest uiInput longClick 500 800", tr.shell_cmds[2])
 
     def test_strict_ambiguity_guard_and_region_disambiguation(self) -> None:
         tr = MockTransport(tree_json=SAMPLE_FULL_TREE)
@@ -608,7 +623,9 @@ class SwaiUiSdkTest(unittest.TestCase):
         self.assertEqual(boxed.source, "jev_box")
         self.assertEqual(boxed.x, round(0.85 * 1256))
         self.assertEqual(boxed.y, round(0.15 * 2760))
-        self.assertTrue(any(f"uinput -T -c {boxed.x} {boxed.y}" in c for c in tr3.shell_cmds))
+        self.assertTrue(
+            any(f"uinput -T -m {boxed.x} {boxed.y} {boxed.x + 4} {boxed.y + 2} 120" in c for c in tr3.shell_cmds)
+        )
 
     def test_smart_dismiss_if_present_with_jev(self) -> None:
         popup_tree = json.dumps(
@@ -651,7 +668,7 @@ class SwaiUiSdkTest(unittest.TestCase):
         # With use_jev=True: single parallel request detects popup and taps "残忍拒绝"
         self.assertTrue(ui.dismiss_if_present(use_jev=True))
         self.assertEqual(len(tr.jev_calls), 1)
-        self.assertTrue(any("uinput -T -c 630 1960" in c for c in tr.shell_cmds))
+        self.assertTrue(any("uinput -T -m 630 1960 634 1962 120" in c for c in tr.shell_cmds))
 
     def test_ui_act_micro_loop_done_escalation_and_risk_guard(self) -> None:
         page_b_tree = json.dumps(
