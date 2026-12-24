@@ -20,7 +20,7 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.3.0-rc.4';
 const DSH_ARCHIVE_STAMP: string = '0.3.0-rc.4-slim1-bundle9-wb-asr-spin';
-const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf51-wb-asr-remote-adb';
+const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf52-wb-asr-optin';
 const BUILTIN_DSH_SKILLS: string[] = [
   'hmos-calendar',
   'hmos-files',
@@ -403,8 +403,9 @@ export class AgentWorkspace {
       // ignore
     }
 
-    // Ensure default web bundles, @deepseek-ai/dsh-client-ui-connectors, @changfenhuang/dsh-genui,
-    // and dsh-voice-input-wb-asr are enabled in $DSH_HOME/profiles/web/package.json (dsh.profile.bundles)
+    // Ensure default web bundles, @deepseek-ai/dsh-client-ui-connectors, and @changfenhuang/dsh-genui
+    // are enabled in $DSH_HOME/profiles/web/package.json (dsh.profile.bundles), while keeping
+    // dsh-voice-input-wb-asr installed (dependencies) but disabled by default (opt-in).
     try {
       const webProfileDir = `${this.context.filesDir}/workspace/.dsh/profiles/web`;
       const webPkgPath = `${webProfileDir}/package.json`;
@@ -466,8 +467,9 @@ export class AgentWorkspace {
         pkgObj['dependencies'] = depsObj;
         webPkgDirty = true;
       }
-      if (bundles.indexOf('dsh-voice-input-wb-asr') < 0) {
-        bundles.push('dsh-voice-input-wb-asr');
+      const wbAsrBundleIdx = bundles.indexOf('dsh-voice-input-wb-asr');
+      if (wbAsrBundleIdx >= 0) {
+        bundles.splice(wbAsrBundleIdx, 1);
         webPkgDirty = true;
       }
       if (webPkgDirty) {
@@ -481,7 +483,7 @@ export class AgentWorkspace {
         } finally {
           fs.closeSync(pf);
         }
-        hilog.info(DOMAIN, TAG, 'Enabled connectors, genui & wb-asr bundles in %{public}s', webPkgPath);
+        hilog.info(DOMAIN, TAG, 'Synced connectors, genui (enabled) & wb-asr (opt-in) in %{public}s', webPkgPath);
       }
     } catch (_bundleErr) {
       hilog.warn(DOMAIN, TAG, 'Failed to register default bundles in web profile: %{public}s', `${_bundleErr}`);
