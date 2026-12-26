@@ -38,6 +38,7 @@ import { DeveloperDebugGuide } from '../components/DeveloperDebugGuide';
 import { RemoteSshPage, RemoteSshPageController } from '../components/RemoteSshPage';
 import { AboutPage } from '../components/AboutPage';
 import { WechatFeedbackDialog } from '../components/WechatFeedbackDialog';
+import { SplashVideoOverlay } from '../components/SplashVideoOverlay';
 import { BackgroundKeepAliveManager } from '../service/BackgroundKeepAliveManager';
 import { AppUpdateManager } from '../service/AppUpdateManager';
 
@@ -1952,135 +1953,22 @@ struct Index {
               }, 300);
             })
 
-          // Instant-Open Native Chat Shell (renders in ~300ms while DSH engine boots in background)
+          // Fullscreen 3D video splash overlay (starts from 10s clip; stops immediately once DSH is ready)
           if (!this.isDshReady) {
-            Column() {
-              // Top bar
-              Row() {
-                Row({ space: 8 }) {
-                  Circle({ width: 10, height: 10 })
-                    .fill(this.dshEnginePort > 0 ? '#10b981' : '#0284c7')
-                  Text('Swai · DeepSeek Harness')
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#0f172a')
-                }
-                .layoutWeight(1)
-
-                Row({ space: 8 }) {
-                  Button('设置', { type: ButtonType.Normal })
-                    .fontSize(12)
-                    .height(28)
-                    .padding({ left: 10, right: 10 })
-                    .borderRadius(14)
-                    .backgroundColor('#e0f2fe')
-                    .fontColor('#0284c7')
-                    .onClick(() => {
-                      this.runDeferredInit();
-                      this.isSettingsOpen = true;
-                    })
-
-                  Button('重试', { type: ButtonType.Normal })
-                    .fontSize(12)
-                    .height(28)
-                    .padding({ left: 10, right: 10 })
-                    .borderRadius(14)
-                    .backgroundColor('#f1f5f9')
-                    .fontColor('#475569')
-                    .onClick(() => {
-                      this.reloadDsh();
-                    })
-                }
+            SplashVideoOverlay({
+              dshEnginePort: this.dshEnginePort,
+              statusText: this.dshLoadingStatusText,
+              detailText: this.dshLoadingDetailText,
+              instantDraftText: $instantDraftText,
+              onOpenSettings: () => {
+                this.runDeferredInit();
+                this.isSettingsOpen = true;
+              },
+              onRetry: () => {
+                this.reloadDsh();
               }
-              .width('100%')
-              .padding({ left: 16, right: 16, top: 14, bottom: 12 })
-              .backgroundColor('#ffffff')
-              .border({ width: { bottom: 0.6 }, color: '#e2e8f0' })
-
-              // Center live status + lightweight skeleton preview
-              Column({ space: 18 }) {
-                Column({ space: 10 }) {
-                  LoadingProgress()
-                    .width(42)
-                    .height(42)
-                    .color('#0284c7')
-
-                  Text(this.dshLoadingStatusText)
-                    .fontSize(17)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#0f172a')
-
-                  Text(this.dshLoadingDetailText)
-                    .fontSize(12)
-                    .fontColor('#64748b')
-                    .textAlign(TextAlign.Center)
-                }
-                .padding({ top: 20, bottom: 12 })
-
-                // Subtle chat skeleton placeholders
-                Column({ space: 10 }) {
-                  Row()
-                    .width('72%')
-                    .height(14)
-                    .borderRadius(7)
-                    .backgroundColor('#e2e8f0')
-                  Row()
-                    .width('92%')
-                    .height(14)
-                    .borderRadius(7)
-                    .backgroundColor('#eef2f7')
-                  Row()
-                    .width('56%')
-                    .height(14)
-                    .borderRadius(7)
-                    .backgroundColor('#eef2f7')
-                }
-                .width('86%')
-                .padding(16)
-                .alignItems(HorizontalAlign.Start)
-                .backgroundColor('#ffffff')
-                .borderRadius(14)
-                .border({ width: 0.8, color: '#e2e8f0' })
-              }
-              .width('100%')
-              .layoutWeight(1)
-              .justifyContent(FlexAlign.Center)
-              .alignItems(HorizontalAlign.Center)
-
-              // Interactive bottom draft bar so user can type immediately while engine finishes starting
-              Column({ space: 6 }) {
-                if (this.instantDraftText.trim().length > 0) {
-                  Text('✓ 草稿已暂存，界面就绪后将自动填入')
-                    .fontSize(11)
-                    .fontColor('#0284c7')
-                    .width('100%')
-                    .padding({ left: 4 })
-                }
-                Row({ space: 8 }) {
-                  TextInput({
-                    placeholder: '正在后台唤醒引擎，现在即可先输入想法...',
-                    text: this.instantDraftText
-                  })
-                    .layoutWeight(1)
-                    .height(42)
-                    .fontSize(14)
-                    .backgroundColor('#f8fafc')
-                    .borderRadius(21)
-                    .padding({ left: 16, right: 16 })
-                    .onChange((val: string) => {
-                      this.instantDraftText = val;
-                    })
-                }
-                .width('100%')
-              }
-              .width('100%')
-              .padding({ left: 14, right: 14, top: 10, bottom: 16 })
-              .backgroundColor('#ffffff')
-              .border({ width: { top: 0.6 }, color: '#e2e8f0' })
-            }
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#f8fafc')
+            })
+              .transition(TransitionEffect.OPACITY.animation({ duration: 280, curve: Curve.EaseOut }))
           }
         }
         .width('100%')
