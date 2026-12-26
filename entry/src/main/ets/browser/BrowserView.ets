@@ -40,7 +40,7 @@ export struct BrowserView {
   @State private canGoForward: boolean = false;
   @State private cdpConnected: boolean = false;
   @State private isAddressFocused: boolean = false;
-  @State private useDesktopUa: boolean = false;
+  @State private useDesktopUa: boolean = true;
   @State private popupWindows: PopupWindowEntry[] = [];
   @StorageProp('appForegroundTick') @Watch('onAppForegroundTick') appForegroundTick: number = 0;
 
@@ -404,6 +404,11 @@ export struct BrowserView {
         Web({ src: this.initialSrc, controller: this.browserManager.controller })
           .onControllerAttached(() => {
             this.webAttached = true;
+            try {
+              this.browserManager.controller.setCustomUserAgent(this.useDesktopUa ? DESKTOP_CHROME_UA : '');
+            } catch (err) {
+              hilog.warn(0x3F00, 'BrowserView', 'onControllerAttached setCustomUserAgent error: %{public}s', `${err}`);
+            }
             this.browserManager.notifyControllerAttached();
             const pending = this.browserManager.consumePendingUrl();
             if (pending.length > 0 && pending !== this.currentLoadedUrl) {
@@ -610,6 +615,11 @@ export struct BrowserView {
             .alignItems(VerticalAlign.Center)
 
             Web({ src: '', controller: popup.controller })
+              .onControllerAttached(() => {
+                try {
+                  popup.controller.setCustomUserAgent(this.useDesktopUa ? DESKTOP_CHROME_UA : '');
+                } catch (_e) {}
+              })
               .domStorageAccess(true)
               .fileAccess(true)
               .imageAccess(true)
