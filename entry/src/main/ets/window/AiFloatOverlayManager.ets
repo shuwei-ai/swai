@@ -91,7 +91,7 @@ export class AiFloatOverlayManager {
     AppStorage.setOrCreate('aiOverlayActive', false);
     AppStorage.setOrCreate('aiOverlayStatus', 'idle');
     AppStorage.setOrCreate('aiOverlayHeadline', '正在执行任务');
-    AppStorage.setOrCreate('aiOverlaySubtext', '点按展开 · 长按中止');
+    AppStorage.setOrCreate('aiOverlaySubtext', '点按展开 · 可随时暂停或中止');
     AppStorage.setOrCreate('aiOverlayAppLabel', '');
     AppStorage.setOrCreate('aiOverlayStepCount', 0);
     AppStorage.setOrCreate('aiOverlayElapsedSec', 0);

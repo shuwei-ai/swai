@@ -4,7 +4,7 @@
  * Inspired by dsh-go EdgeBeam:
  * - Active (running/thinking/tool): flowing cyan -> blue -> indigo -> violet perimeter beam.
  * - Confirm: warm amber breathing perimeter glow.
- * - Paused: thin static low-distraction slate-blue rim.
+ * - Paused: perimeter glow completely cleared so user regains full visual control.
  * - Done / Error: brief emerald / rose perimeter cue.
  * - Capture hidden: instant opacity(0) so screenshots/OCR remain 100% clean.
  *
@@ -116,14 +116,8 @@ struct EdgeBeamPage {
 
     const cornerRadius = 38;
 
-    // Paused: subtle static thin rim (3.5vp), zero distraction
+    // Paused: clear perimeter glow completely so control visually returns to the user
     if (this.overlayPaused || this.overlayStatus === 'paused') {
-      this.ctx.save();
-      this.traceRoundedRect(w, h, 2, cornerRadius);
-      this.ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-      this.ctx.lineWidth = 3.5;
-      this.ctx.stroke();
-      this.ctx.restore();
       return;
     }
 

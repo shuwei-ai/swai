@@ -12,10 +12,13 @@ import { common, Want, WantAgent, wantAgent } from '@kit.AbilityKit';
 import { BuilderNode, FrameNode, NodeController, PiPWindow, typeNode, UIContext } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { liveViewManager } from '@kit.LiveViewKit';
+import { http } from '@kit.NetworkKit';
 import { notificationManager } from '@kit.NotificationKit';
 import dataPreferences from '@ohos.data.preferences';
 import fs from '@ohos.file.fs';
 import hilog from '@ohos.hilog';
+import { DshAgentManager } from '../agent/dsh/DshAgentManager';
+import { UiTool } from '../agent/tools/UiTool';
 import { BridgeController } from '../common/BridgeController';
 import { AiFloatOverlayManager } from './AiFloatOverlayManager';
 import {
@@ -47,7 +50,13 @@ const NOTIFICATION_ID: number = 291;
 const DONE_AUTO_DISMISS_SEC: number = 6;
 const ERROR_AUTO_DISMISS_SEC: number = 8;
 const SAFETY_IDLE_TIMEOUT_MS: number = 25000;
-const DEFAULT_INTERACTIVE_HINT: string = '轻点可暂停/返回 · 拖至边缘收起';
+const DEFAULT_INTERACTIVE_HINT: string = '轻点可返回 · 点暂停键将中止任务';
+
+interface DshOverlayControlResult {
+  ok: boolean;
+  sessionId?: string;
+  error?: string;
+}
 
 export type CapsuleSizeMode = 'compact' | 'standard' | 'large';
 export type CapsuleDisplayMode = 'pip_and_live' | 'live_only';
@@ -426,6 +435,8 @@ export class ThinkingCapsuleManager {
   // Primary: Dual TYPE_FLOAT overlay (fullscreen edge beam + top control capsule)
   private floatOverlay: AiFloatOverlayManager = AiFloatOverlayManager.getInstance();
   private paused: boolean = false;
+  private resuming: boolean = false;
+  private pausedSessionId: string = '';
   private recentSteps: string[] = [];
   private temporarilyHiddenMode: 'none' | 'capture' | 'passthrough' | 'pip' = 'none';
 
@@ -565,15 +576,72 @@ export class ThinkingCapsuleManager {
     }
   }
 
-  private handleUserStopFromPiP(): void {
-    if (this.abortRequested) {
-      return;
+  private async callDshOverlayControl(
+    action: 'pause' | 'resume' | 'cancel',
+    sessionId?: string
+  ): Promise<DshOverlayControlResult> {
+    const state = DshAgentManager.getInstance().getState();
+    const port = state.port;
+    if (!port || port <= 0) {
+      return { ok: false, error: 'DSH engine port unavailable' };
     }
-    hilog.info(DOMAIN, TAG, 'User triggered emergency stop via floating overlay control');
-    this.abortRequested = true;
-    this.paused = false;
-    this.writePiPStateHint();
-    this.syncPipPlaybackControl(false);
+    const url = `http://127.0.0.1:${port}/swai/overlay/${action}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json'
+    };
+    const token = state.authToken ? state.authToken.trim() : '';
+    if (token.length > 0) {
+      headers['Authorization'] = `Bearer ${token}`;
+      headers['X-Swai-Token'] = token;
+    }
+    const payload: Record<string, string> = {};
+    const sid = (sessionId !== undefined ? sessionId : this.pausedSessionId).trim();
+    if (sid.length > 0) {
+      payload['sessionId'] = sid;
+    }
+
+    const req = http.createHttp();
+    try {
+      const resp = await req.request(url, {
+        method: http.RequestMethod.POST,
+        header: headers,
+        extraData: JSON.stringify(payload),
+        expectDataType: http.HttpDataType.STRING,
+        connectTimeout: 3000,
+        readTimeout: 5000
+      });
+      const rawText = typeof resp.result === 'string' ? resp.result : '';
+      let parsed: Record<string, Object> | null = null;
+      if (rawText.trim().length > 0) {
+        try {
+          parsed = JSON.parse(rawText) as Record<string, Object>;
+        } catch (_parseErr) {
+          parsed = null;
+        }
+      }
+      if (resp.responseCode >= 200 && resp.responseCode < 300 && parsed && parsed['ok'] === true) {
+        const returnedSid = typeof parsed['sessionId'] === 'string' ? (parsed['sessionId'] as string) : '';
+        return { ok: true, sessionId: returnedSid };
+      }
+      const errMsg = (parsed && typeof parsed['error'] === 'string')
+        ? (parsed['error'] as string)
+        : `HTTP ${resp.responseCode}`;
+      hilog.warn(DOMAIN, TAG, 'DSH overlay %{public}s failed: %{public}s', action, errMsg);
+      return { ok: false, error: errMsg };
+    } catch (err) {
+      const msg = String(err);
+      hilog.warn(DOMAIN, TAG, 'DSH overlay %{public}s request error: %{public}s', action, msg);
+      return { ok: false, error: msg };
+    } finally {
+      try {
+        req.destroy();
+      } catch (_destroyErr) {
+        // ignore
+      }
+    }
+  }
+
+  private invokeFallbackStopHandler(): void {
     if (this.stopRequestHandler) {
       try {
         this.stopRequestHandler();
@@ -581,14 +649,134 @@ export class ThinkingCapsuleManager {
         hilog.warn(DOMAIN, TAG, 'stopRequestHandler threw: %{public}s', String(err));
       }
     }
+  }
+
+  private handleUserStopFromPiP(): void {
+    if (this.abortRequested) {
+      return;
+    }
+    const wasPaused = this.paused;
+    const sid = this.pausedSessionId;
+    hilog.info(DOMAIN, TAG, 'User triggered stop via floating overlay control (wasPaused=%{public}s)', String(wasPaused));
+    this.abortRequested = true;
+    this.paused = false;
+    this.resuming = false;
+    this.pausedSessionId = '';
+    this.writePiPStateHint();
+    this.syncPipPlaybackControl(false);
+    try {
+      BridgeController.getInstance().abort();
+    } catch (_abortErr) {
+      // ignore
+    }
+    this.callDshOverlayControl('cancel', sid).then((res) => {
+      if (!res.ok) {
+        this.invokeFallbackStopHandler();
+      }
+    }).catch(() => {
+      this.invokeFallbackStopHandler();
+    });
+    if (!wasPaused) {
+      this.invokeFallbackStopHandler();
+    }
+    if (wasPaused) {
+      // Stopping from paused state immediately dismisses the overlay cleanly with no stale state
+      this.clearAllTimers();
+      this.turnActive = false;
+      this.presenceTracker.onTurnEnd();
+      this.activeToolDepth = 0;
+      this.thinkingInFlight = false;
+      this.setPipAutoStart(false);
+      this.abortRequested = false;
+      void this.stopAllSurfaces();
+      return;
+    }
     this.onTurnError('已从悬浮窗中止任务');
   }
 
   private handleTogglePauseFromOverlay(): void {
-    this.paused = !this.paused;
-    hilog.info(DOMAIN, TAG, 'User toggled pause from float capsule: paused=%{public}s', String(this.paused));
+    if (this.resuming) {
+      hilog.debug(DOMAIN, TAG, 'Ignoring toggle pause while resume is in flight');
+      return;
+    }
+    if (!this.paused) {
+      this.handlePauseFromOverlay();
+    } else {
+      void this.handleResumeFromOverlay();
+    }
+  }
+
+  private handlePauseFromOverlay(): void {
+    hilog.info(DOMAIN, TAG, 'User paused automation from float capsule');
+    this.paused = true;
+    this.resuming = false;
+    this.clearSafetyIdleTimer();
+    this.clearDismissTimer();
+    this.stopTicker();
+    this.params.subtext = '已暂停 · 可自由操作屏幕';
     this.syncFloatOverlayState();
     this.syncAppStorage();
+
+    // 1. Immediately brake any in-flight native click / run_sequence / uiInput
+    try {
+      BridgeController.getInstance().abort();
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'BridgeController.abort() on pause threw: %{public}s', String(err));
+    }
+
+    // 2. Gracefully cancel active DSH turn while keeping session context intact
+    this.callDshOverlayControl('pause').then((res) => {
+      if (res.ok) {
+        if (res.sessionId && res.sessionId.length > 0) {
+          this.pausedSessionId = res.sessionId;
+        }
+        hilog.info(DOMAIN, TAG, 'DSH turn paused gracefully (sessionId=%{public}s)', this.pausedSessionId);
+      } else {
+        hilog.warn(DOMAIN, TAG, 'DSH overlay pause failed, falling back to stopRequestHandler: %{public}s',
+          res.error ?? 'unknown');
+        this.invokeFallbackStopHandler();
+      }
+    }).catch(() => {
+      this.invokeFallbackStopHandler();
+    });
+  }
+
+  private async handleResumeFromOverlay(): Promise<void> {
+    if (this.resuming) {
+      return;
+    }
+    hilog.info(DOMAIN, TAG, 'User resuming automation from float capsule (sessionId=%{public}s)', this.pausedSessionId);
+    this.paused = false;
+    this.resuming = true;
+    this.params.status = 'running';
+    this.params.badgeLabel = '恢复中';
+    this.params.headline = '正在恢复…';
+    this.params.subtext = '正在重新感知当前页面';
+    this.nodeController.updateParams(this.params);
+    this.syncFloatOverlayState();
+    this.syncAppStorage();
+
+    // Clear stale layout tree cache so the next UI perception reads fresh screen state
+    UiTool.invalidateTreeCache();
+
+    const res = await this.callDshOverlayControl('resume', this.pausedSessionId);
+    this.resuming = false;
+    if (res.ok) {
+      this.pausedSessionId = '';
+      this.turnActive = true;
+      this.lastActivityMs = Date.now();
+      this.startTicker();
+      this.syncFloatOverlayState();
+      this.syncAppStorage();
+      hilog.info(DOMAIN, TAG, 'DSH session resumed cleanly');
+    } else {
+      // Revert to paused state so user can retry instead of getting stuck
+      this.paused = true;
+      this.params.subtext = '恢复失败，请点「继续」重试';
+      this.syncFloatOverlayState();
+      this.syncAppStorage();
+      hilog.warn(DOMAIN, TAG, 'DSH session resume failed: %{public}s', res.error ?? 'unknown');
+    }
   }
 
   private bringSwaiToForeground(): void {
@@ -634,10 +822,13 @@ export class ThinkingCapsuleManager {
   private syncFloatOverlayState(): void {
     const active = this.enabled && (this.presenceTracker.shouldShowFloating() || this.floatOverlay.isVisible());
     const effectiveStatus = this.paused ? 'paused' : this.params.status;
+    const effectiveHeadline = this.paused
+      ? '已暂停 · 可手动操作'
+      : (this.resuming ? '正在恢复…' : this.params.headline);
     this.floatOverlay.syncState({
       active: active,
       status: effectiveStatus,
-      headline: this.paused ? '已暂停 · 点按继续' : this.params.headline,
+      headline: effectiveHeadline,
       subtext: this.params.subtext,
       appLabel: this.params.appLabel,
       stepCount: this.params.stepCount,
@@ -1000,8 +1191,16 @@ export class ThinkingCapsuleManager {
     } else if (eventName === 'thinking_end') {
       this.onAgentThinkingEnd();
     } else if (eventName === 'turn_done') {
+      if (this.paused && !this.abortRequested) {
+        hilog.debug(DOMAIN, TAG, 'Ignoring turn_done capsule event while paused');
+        return;
+      }
       this.onTurnComplete(summary);
     } else if (eventName === 'turn_error') {
+      if (this.paused && !this.abortRequested) {
+        hilog.debug(DOMAIN, TAG, 'Ignoring turn_error capsule event while paused');
+        return;
+      }
       this.onTurnError(errMsg);
     } else if (eventName === 'script_step') {
       this.onScriptStep(stepText || summary, prevText, appRaw);
@@ -1107,9 +1306,30 @@ export class ThinkingCapsuleManager {
     this.clearSafetyIdleTimer();
     this.clearLiveViewStopTimer();
     this.abortRequested = false;
-    this.presenceTracker.onTurnStart();
 
     const now = Date.now();
+    // Resuming a paused session while Swai is in background with float overlay visible:
+    // keep the overlay alive and preserve external presence instead of dismissing surfaces.
+    const keepBackgroundOverlay = this.presenceTracker.isInBackground() && this.floatOverlay.isVisible();
+    if (keepBackgroundOverlay) {
+      this.turnActive = true;
+      this.paused = false;
+      this.resuming = false;
+      this.pausedSessionId = '';
+      this.lastActivityMs = now;
+      this.presenceTracker.onExternalAction(now);
+      this.params.status = 'thinking';
+      this.params.badgeLabel = '思考中';
+      this.params.headline = '正在重新感知当前页面';
+      this.params.subtext = DEFAULT_INTERACTIVE_HINT;
+      this.nodeController.updateParams(this.params);
+      this.startTicker();
+      this.syncFloatOverlayState();
+      this.syncAppStorage();
+      return;
+    }
+
+    this.presenceTracker.onTurnStart();
     this.turnActive = true;
     this.turnStartMs = now;
     this.lastActivityMs = now;
@@ -1124,6 +1344,8 @@ export class ThinkingCapsuleManager {
     this.params.subtext = DEFAULT_INTERACTIVE_HINT;
     this.recentSteps = [];
     this.paused = false;
+    this.resuming = false;
+    this.pausedSessionId = '';
     this.nodeController.updateParams(this.params);
     this.setPipAutoStart(false);
     if (this.floatOverlay.isVisible() || this.pipActive || this.pipStarting || this.liveViewActive || this.notificationActive) {
@@ -1137,7 +1359,7 @@ export class ThinkingCapsuleManager {
   }
 
   onAgentThinking(): void {
-    if (!this.enabled) {
+    if (!this.enabled || this.paused) {
       return;
     }
     // A live model request is the authoritative "still working" signal: the idle-done
@@ -1162,7 +1384,7 @@ export class ThinkingCapsuleManager {
 
   onAgentThinkingEnd(): void {
     this.thinkingInFlight = false;
-    if (!this.enabled || !this.turnActive || this.activeToolDepth > 0) {
+    if (!this.enabled || this.paused || !this.turnActive || this.activeToolDepth > 0) {
       return;
     }
     this.lastActivityMs = Date.now();
@@ -1269,6 +1491,9 @@ export class ThinkingCapsuleManager {
       this.activeToolDepth -= 1;
     }
     this.thinkingInFlight = false;
+    if (this.paused) {
+      return;
+    }
     const now = Date.now();
     this.lastActivityMs = now;
     if (isError) {
@@ -1291,6 +1516,14 @@ export class ThinkingCapsuleManager {
   }
 
   onTurnComplete(summary: string): void {
+    if (this.paused && !this.abortRequested) {
+      hilog.info(DOMAIN, TAG, 'Suppressing onTurnComplete while capsule is paused');
+      this.clearSafetyIdleTimer();
+      this.stopTicker();
+      this.activeToolDepth = 0;
+      this.thinkingInFlight = false;
+      return;
+    }
     if (!this.enabled) {
       this.turnActive = false;
       this.presenceTracker.onTurnEnd();
@@ -1336,6 +1569,14 @@ export class ThinkingCapsuleManager {
   }
 
   onTurnError(reason: string): void {
+    if (this.paused && !this.abortRequested) {
+      hilog.info(DOMAIN, TAG, 'Suppressing onTurnError while capsule is paused: %{public}s', reason);
+      this.clearSafetyIdleTimer();
+      this.stopTicker();
+      this.activeToolDepth = 0;
+      this.thinkingInFlight = false;
+      return;
+    }
     if (!this.enabled) {
       this.turnActive = false;
       this.presenceTracker.onTurnEnd();
@@ -1383,6 +1624,8 @@ export class ThinkingCapsuleManager {
     this.clearLiveViewStopTimer();
     this.setPipAutoStart(false);
     this.paused = false;
+    this.resuming = false;
+    this.pausedSessionId = '';
     this.stopTicker();
 
     if (this.floatOverlay.isVisible()) {
@@ -1689,6 +1932,8 @@ export class ThinkingCapsuleManager {
 
   private async stopAllSurfaces(): Promise<void> {
     this.paused = false;
+    this.resuming = false;
+    this.pausedSessionId = '';
     this.temporarilyHidden = false;
     this.temporarilyHiddenMode = 'none';
     await this.floatOverlay.hide();

@@ -163,9 +163,10 @@ export class UiTool {
     return UiTool.lastTree;
   }
 
-  private static invalidateTreeCache(): void {
+  static invalidateTreeCache(): void {
     UiTool.lastTree = null;
     UiTool.lastTreeMs = 0;
+    UiTool.lastTreeBundle = '';
   }
 
   private static async execDumpLayout(bundleName?: string): Promise<string> {

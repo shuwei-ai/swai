@@ -8,8 +8,9 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { dispatchSwaiTool } from './bridge-client.mjs';
 
 export const name = 'swai-privileged-tools';
@@ -2142,7 +2143,237 @@ export function apply(ctx) {
     }
   }));
 
-  // 15. Background Thinking Capsule lifecycle hooks (DSH Cordis agent events -> Swai host)
+  // 15. Background Thinking Capsule lifecycle hooks & Overlay Pause/Resume/Cancel Control Routes
+  let lastActiveAgent = null;
+  let lastActiveSessionId = '';
+  let pausedSessionId = '';
+
+  const OVERLAY_RESUME_PROMPT =
+    '[系统提示] 用户刚才暂停了任务并可能手动操作了屏幕。请先重新获取当前页面状态（如 dump_tree / capture_screen），再继续完成刚才未完成的任务。';
+
+  let cachedDshAuthToken = '';
+  const readDshAuthToken = () => {
+    if (cachedDshAuthToken) return cachedDshAuthToken;
+    try {
+      const homeDir = process.env.HOME || '.';
+      const readyPath = path.join(homeDir, 'ready.json');
+      if (fs.existsSync(readyPath)) {
+        const parsed = JSON.parse(fs.readFileSync(readyPath, 'utf8'));
+        if (parsed && typeof parsed.token === 'string' && parsed.token.trim().length > 0) {
+          cachedDshAuthToken = parsed.token.trim();
+        }
+      }
+    } catch (_) {}
+    return cachedDshAuthToken;
+  };
+
+  const tokenSafeEqual = (actual, expected) => {
+    if (!actual || !expected) return false;
+    const a = Buffer.from(String(actual), 'utf8');
+    const b = Buffer.from(String(expected), 'utf8');
+    return a.byteLength === b.byteLength && timingSafeEqual(a, b);
+  };
+
+  const isLoopbackRequest = (req) => {
+    const addr = String(req?.socket?.remoteAddress || '');
+    const addrOk =
+      addr === '127.0.0.1' ||
+      addr === '::1' ||
+      addr === '::ffff:127.0.0.1' ||
+      addr === '';
+    if (!addrOk) return false;
+    const origin = req?.headers?.origin;
+    if (origin !== undefined) {
+      try {
+        const { hostname } = new URL(origin);
+        if (hostname !== '127.0.0.1' && hostname !== 'localhost' && hostname !== '::1' && hostname !== '[::1]') {
+          return false;
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const verifyOverlayAuth = (req) => {
+    const expected = readDshAuthToken();
+    if (!expected) return true;
+    const authHeader = String(req?.headers?.authorization || '').trim();
+    const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    const customHeader = String(req?.headers?.['x-swai-token'] || '').trim();
+    return tokenSafeEqual(bearer, expected) || tokenSafeEqual(customHeader, expected);
+  };
+
+  const sendOverlayJson = (res, statusCode, body) => {
+    if (res.writableEnded || res.destroyed) return;
+    const payload = JSON.stringify(body);
+    res.writeHead(statusCode, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store'
+    });
+    res.end(payload);
+  };
+
+  const readOverlayJsonBody = (req) =>
+    new Promise((resolve, reject) => {
+      const chunks = [];
+      let total = 0;
+      req.on('data', (chunk) => {
+        total += chunk.length;
+        if (total > 64 * 1024) {
+          reject(new Error('request body too large'));
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        try {
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          resolve(raw.length > 0 ? JSON.parse(raw) : {});
+        } catch (err) {
+          reject(err);
+        }
+      });
+      req.on('error', reject);
+    });
+
+  const getAgentsService = () => (typeof ctx?.get === 'function' ? ctx.get('agents') : ctx?.agents);
+  const getSessionController = () => (typeof ctx?.get === 'function' ? ctx.get('sessionController') : ctx?.sessionController);
+
+  const findRunningAgent = (preferredSessionId = '') => {
+    const agentsSvc = getAgentsService();
+    if (preferredSessionId) {
+      const direct = agentsSvc?.get?.(preferredSessionId);
+      if (direct) return direct;
+    }
+    if (lastActiveAgent && lastActiveAgent.status === 'running') {
+      return lastActiveAgent;
+    }
+    const list = agentsSvc?.list?.();
+    if (Array.isArray(list)) {
+      const running = list.find((a) => a && a.status === 'running');
+      if (running) return running;
+    }
+    if (lastActiveSessionId) {
+      const cached = agentsSvc?.get?.(lastActiveSessionId);
+      if (cached) return cached;
+    }
+    return lastActiveAgent || null;
+  };
+
+  const resolveAgentForResume = async (sessionId) => {
+    const agentsSvc = getAgentsService();
+    const live = agentsSvc?.get?.(sessionId);
+    if (live) return live;
+    if (lastActiveAgent && String(lastActiveAgent.id || '') === sessionId) {
+      return lastActiveAgent;
+    }
+    const controller = getSessionController();
+    if (controller && typeof controller.resolveAgent === 'function') {
+      const res = await controller.resolveAgent(sessionId);
+      if (res && typeof res === 'object' && 'agent' in res && res.agent) {
+        return res.agent;
+      }
+      if (res && typeof res === 'object' && 'error' in res && res.error) {
+        throw new Error(res.error?.message || String(res.error));
+      }
+    }
+    return null;
+  };
+
+  if (typeof ctx?.inject === 'function') {
+    ctx.inject(['webServer'], (webCtx) => {
+      webCtx.effect(() => {
+        const registerOverlayRoute = (routePath, handler) =>
+          webCtx.webServer.register({
+            kind: 'exact',
+            path: routePath,
+            handler: async (req, res) => {
+              if (req.method !== 'POST') {
+                return sendOverlayJson(res, 405, { ok: false, error: 'method not allowed' });
+              }
+              if (!isLoopbackRequest(req)) {
+                return sendOverlayJson(res, 403, { ok: false, error: 'loopback only' });
+              }
+              if (!verifyOverlayAuth(req)) {
+                return sendOverlayJson(res, 401, { ok: false, error: 'unauthorized' });
+              }
+              try {
+                const body = await readOverlayJsonBody(req);
+                await handler(body || {}, req, res);
+              } catch (err) {
+                sendOverlayJson(res, 500, { ok: false, error: err?.message || String(err) });
+              }
+            }
+          });
+
+        const disposePause = registerOverlayRoute('/swai/overlay/pause', async (body, _req, res) => {
+          const reqSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+          const agent = findRunningAgent(reqSessionId);
+          const sessionId = String(agent?.id || reqSessionId || lastActiveSessionId || '').trim();
+          let cancelled = false;
+          if (agent && typeof agent.cancel === 'function') {
+            agent.cancel({ kind: 'user' }, { keepInbox: true });
+            cancelled = true;
+          }
+          if (sessionId) {
+            pausedSessionId = sessionId;
+            lastActiveSessionId = sessionId;
+          }
+          sendOverlayJson(res, 200, { ok: true, sessionId, cancelled });
+        });
+
+        const disposeResume = registerOverlayRoute('/swai/overlay/resume', async (body, _req, res) => {
+          const reqSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+          const targetSessionId = reqSessionId || pausedSessionId || lastActiveSessionId;
+          if (!targetSessionId) {
+            return sendOverlayJson(res, 404, { ok: false, error: 'no paused session available' });
+          }
+          const agent = await resolveAgentForResume(targetSessionId);
+          if (!agent) {
+            return sendOverlayJson(res, 404, { ok: false, error: `session "${targetSessionId}" not found` });
+          }
+          const message = createUserMessage({
+            content: [{ type: 'text', text: OVERLAY_RESUME_PROMPT }],
+            source: { kind: 'user' }
+          });
+          if (typeof agent.followup === 'function') {
+            agent.followup(message);
+          } else if (typeof agent.steer === 'function') {
+            agent.steer(message);
+          } else {
+            return sendOverlayJson(res, 500, { ok: false, error: 'agent has no followup/steer method' });
+          }
+          pausedSessionId = '';
+          lastActiveAgent = agent;
+          lastActiveSessionId = targetSessionId;
+          sendOverlayJson(res, 200, { ok: true, sessionId: targetSessionId, messageId: message.id });
+        });
+
+        const disposeCancel = registerOverlayRoute('/swai/overlay/cancel', async (body, _req, res) => {
+          const reqSessionId = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+          const targetSessionId = reqSessionId || pausedSessionId || lastActiveSessionId;
+          pausedSessionId = '';
+          const agent = findRunningAgent(targetSessionId);
+          let cancelled = false;
+          if (agent && typeof agent.cancel === 'function') {
+            agent.cancel({ kind: 'user' });
+            cancelled = true;
+          }
+          sendOverlayJson(res, 200, { ok: true, sessionId: targetSessionId, cancelled });
+        });
+
+        return () => {
+          disposePause();
+          disposeResume();
+          disposeCancel();
+        };
+      }, 'swai-tools: overlay-control-routes');
+    });
+  }
+
   if (typeof ctx?.on === 'function') {
     const activeAgents = new Set();
     const latestReplyByAgent = new Map();
@@ -2202,6 +2433,13 @@ export function apply(ctx) {
           const status = String(payload?.status || '');
           if (status === 'running') {
             activeAgents.add(agentId);
+            if (agentId && agentId !== 'default') {
+              lastActiveSessionId = agentId;
+              const liveAgent = payload?.agent || getAgentsService()?.get?.(agentId) || null;
+              if (liveAgent) {
+                lastActiveAgent = liveAgent;
+              }
+            }
             latestErrorByAgent.delete(agentId);
             latestReplyByAgent.set(agentId, '');
             dispatchSwaiTool('swai_capsule_event', { event: 'turn_start' }, 2000).catch(() => {});

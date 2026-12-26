@@ -4,8 +4,8 @@
  * Interactions:
  * - Drag anywhere on the capsule to reposition (`PanGesture` -> `moveWindowTo`).
  * - Tap the status area to expand/collapse the step timeline & full controls.
- * - Short-tap the pause/resume button to pause/resume; long-press (850ms) to emergency-stop.
- * - Tap the return button to bring Swai back to the foreground.
+ * - Running state: tap [暂停] to gracefully pause, tap [返回] to bring Swai to foreground.
+ * - Paused state: tap [继续] to resume same session, tap [中止] to cancel and dismiss.
  * - Instant `opacity(0)` when `aiOverlayCaptureHidden` is true (clean screenshots/OCR).
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -17,7 +17,7 @@ import { AiFloatOverlayManager } from '../window/AiFloatOverlayManager';
 struct FloatCapsulePage {
   @StorageProp('aiOverlayStatus') status: string = 'running';
   @StorageProp('aiOverlayHeadline') headline: string = '正在执行任务';
-  @StorageProp('aiOverlaySubtext') subtext: string = '点按展开 · 长按中止';
+  @StorageProp('aiOverlaySubtext') subtext: string = '点按展开 · 可随时暂停或中止';
   @StorageProp('aiOverlayAppLabel') appLabel: string = '';
   @StorageProp('aiOverlayStepCount') stepCount: number = 0;
   @StorageProp('aiOverlayElapsedSec') elapsedSec: number = 0;
@@ -65,7 +65,7 @@ struct FloatCapsulePage {
       parts.push(this.formatElapsed(this.elapsedSec));
     }
     if (parts.length === 0) {
-      return this.paused ? '已暂停 · 点按继续' : 'AI 托管中';
+      return this.paused ? '已暂停 · 可手动操作' : 'AI 托管中';
     }
     return parts.join(' · ');
   }
@@ -86,7 +86,7 @@ struct FloatCapsulePage {
 
         // Headline & meta (tap to expand/collapse)
         Column({ space: 2 }) {
-          Text(this.headline.length > 0 ? this.headline : '正在执行任务')
+          Text(this.paused ? '已暂停 · 可手动操作' : (this.headline.length > 0 ? this.headline : '正在执行任务'))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor('#F8FAFC')
@@ -105,43 +105,70 @@ struct FloatCapsulePage {
           void AiFloatOverlayManager.getInstance().toggleExpanded();
         })
 
-        // Pause / Resume button (long-press 850ms to emergency stop)
-        Row() {
-          Text(this.paused ? '继续' : '暂停')
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.paused ? '#0F172A' : '#E2E8F0')
-        }
-        .height(28)
-        .padding({ left: 10, right: 10 })
-        .borderRadius(14)
-        .backgroundColor(this.paused ? '#60A5FA' : 'rgba(255, 255, 255, 0.10)')
-        .justifyContent(FlexAlign.Center)
-        .onClick(() => {
-          AiFloatOverlayManager.getInstance().triggerTogglePause();
-        })
-        .gesture(
-          LongPressGesture({ duration: 850 })
-            .onAction(() => {
-              AiFloatOverlayManager.getInstance().triggerStop();
-            })
-        )
+        // Two-stage right-side action buttons:
+        // Running: [ 暂停 ] + [ 返回 ]
+        // Paused:  [ 继续 ] + [ 中止 ]
+        if (this.paused) {
+          Row() {
+            Text('继续')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#0F172A')
+          }
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(14)
+          .backgroundColor('#60A5FA')
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            AiFloatOverlayManager.getInstance().triggerTogglePause();
+          })
 
-        // Return to Swai button
-        Row() {
-          Text('返回')
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor('#93C5FD')
+          Row() {
+            Text('中止')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FCA5A5')
+          }
+          .height(28)
+          .padding({ left: 9, right: 9 })
+          .borderRadius(14)
+          .backgroundColor('rgba(239, 68, 68, 0.22)')
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            AiFloatOverlayManager.getInstance().triggerStop();
+          })
+        } else {
+          Row() {
+            Text('暂停')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#E2E8F0')
+          }
+          .height(28)
+          .padding({ left: 10, right: 10 })
+          .borderRadius(14)
+          .backgroundColor('rgba(255, 255, 255, 0.10)')
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            AiFloatOverlayManager.getInstance().triggerTogglePause();
+          })
+
+          Row() {
+            Text('返回')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#93C5FD')
+          }
+          .height(28)
+          .padding({ left: 9, right: 9 })
+          .borderRadius(14)
+          .backgroundColor('rgba(59, 130, 246, 0.18)')
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            AiFloatOverlayManager.getInstance().triggerReturnToApp();
+          })
         }
-        .height(28)
-        .padding({ left: 9, right: 9 })
-        .borderRadius(14)
-        .backgroundColor('rgba(59, 130, 246, 0.18)')
-        .justifyContent(FlexAlign.Center)
-        .onClick(() => {
-          AiFloatOverlayManager.getInstance().triggerReturnToApp();
-        })
       }
       .width('100%')
       .height(48)
@@ -185,7 +212,7 @@ struct FloatCapsulePage {
                 .alignItems(VerticalAlign.Center)
               }, (step: string, idx: number) => `${idx}_${step}`)
             } else {
-              Text(this.subtext.length > 0 ? this.subtext : '长按「暂停」按钮可直接中止任务')
+              Text(this.subtext.length > 0 ? this.subtext : '可随时暂停接管或中止任务')
                 .fontSize(11)
                 .fontColor('#94A3B8')
                 .maxLines(2)
