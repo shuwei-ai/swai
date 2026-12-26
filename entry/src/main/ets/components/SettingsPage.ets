@@ -7,15 +7,26 @@
  */
 
 import hilog from '@ohos.hilog';
+import promptAction from '@ohos.promptAction';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { picker } from '@kit.CoreFileKit';
+import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import {
   AgentConfigStore,
   APP_STORAGE_REMOTE_ENABLED_COUNT,
   APP_STORAGE_REMOTE_SUMMARY_TEXT
 } from '../agent/AgentConfigStore';
 import { BackgroundKeepAliveManager, KeepAliveMode } from '../service/BackgroundKeepAliveManager';
+import {
+  APP_STORAGE_SPLASH_CUSTOM_NAME,
+  APP_STORAGE_SPLASH_CUSTOM_PATH,
+  APP_STORAGE_SPLASH_MUTED,
+  APP_STORAGE_SPLASH_PRESET,
+  SplashConfigManager,
+  SplashVideoPreset
+} from '../service/SplashConfigManager';
 import {
   CapsuleDisplayMode,
   CapsuleSizeMode,
@@ -38,8 +49,14 @@ export struct SettingsPage {
   @State private activePage: string = 'dsh';
   @State private showKeepAliveMenu: boolean = false;
   @State private showCapsuleStyleMenu: boolean = false;
+  @State private showSplashMenu: boolean = false;
+  @State private importingSplashVideo: boolean = false;
   @StorageProp(APP_STORAGE_REMOTE_ENABLED_COUNT) remoteEnabledCount: number = 0;
   @StorageProp(APP_STORAGE_REMOTE_SUMMARY_TEXT) remoteSummaryText: string = '未配置 · 可添加 SSH 主机或 Android ADB';
+  @StorageProp(APP_STORAGE_SPLASH_PRESET) splashPreset: SplashVideoPreset = 'ink_whale';
+  @StorageProp(APP_STORAGE_SPLASH_CUSTOM_PATH) splashCustomPath: string = '';
+  @StorageProp(APP_STORAGE_SPLASH_CUSTOM_NAME) splashCustomName: string = '';
+  @StorageProp(APP_STORAGE_SPLASH_MUTED) splashMuted: boolean = true;
   @StorageProp('bgKeepAliveMode') bgKeepAliveMode: KeepAliveMode = 'location';
   @StorageProp('bgKeepAliveActive') bgKeepAliveActive: boolean = false;
   @StorageProp('bgKeepAliveStatusText') bgKeepAliveStatusText: string = '准备启动';
@@ -55,6 +72,7 @@ export struct SettingsPage {
   onOpenDebugGuide?: () => void = undefined;
   onOpenRemoteSsh?: () => void = undefined;
   onOpenAbout?: () => void = undefined;
+  onPreviewSplash?: () => void = undefined;
 
   private getEffectivePhase(): HdcDebugPhase {
     return this.shellConnected ? 'connected' : this.debugPhase;
@@ -138,6 +156,150 @@ export struct SettingsPage {
     } else {
       this.showKeepAliveMenu = false;
       this.showCapsuleStyleMenu = false;
+      this.showSplashMenu = false;
+    }
+  }
+
+  private getSplashSummaryLabel(): string {
+    return SplashConfigManager.getInstance().getPresetDisplayName(this.splashPreset, this.splashCustomName);
+  }
+
+  private showSplashToast(message: string): void {
+    try {
+      promptAction.showToast({ message, duration: 2000 });
+    } catch (_err) {}
+  }
+
+  private async pickCustomSplashFromGallery(): Promise<void> {
+    if (this.importingSplashVideo) {
+      return;
+    }
+    this.importingSplashVideo = true;
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.Context;
+      const opts = new photoAccessHelper.PhotoSelectOptions();
+      opts.MIMEType = photoAccessHelper.PhotoViewMIMETypes.VIDEO_TYPE;
+      opts.maxSelectNumber = 1;
+      const photoPicker = new photoAccessHelper.PhotoViewPicker();
+      const result = await photoPicker.select(opts);
+      const uris = result?.photoUris ?? [];
+      if (uris.length === 0) {
+        return;
+      }
+      const imported = await SplashConfigManager.getInstance().importCustomVideoFromUri(ctx, uris[0]);
+      if (imported.ok) {
+        this.showSplashToast(`已设置启动视频：${imported.displayName ?? '自定义视频'}`);
+      } else {
+        this.showSplashToast(imported.error ?? '导入启动视频失败');
+      }
+    } catch (err) {
+      hilog.warn(0x3F00, 'SettingsPage', 'pickCustomSplashFromGallery error: %{public}s', `${err}`);
+      this.showSplashToast('选择视频失败，请重试');
+    } finally {
+      this.importingSplashVideo = false;
+    }
+  }
+
+  private async pickCustomSplashFromFiles(): Promise<void> {
+    if (this.importingSplashVideo) {
+      return;
+    }
+    this.importingSplashVideo = true;
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.Context;
+      const opts = new picker.DocumentSelectOptions();
+      opts.maxSelectNumber = 1;
+      opts.fileSuffixFilters = ['.mp4', '.mov', '.mkv'];
+      const docPicker = new picker.DocumentViewPicker(ctx);
+      const uris = await docPicker.select(opts);
+      if (!uris || uris.length === 0) {
+        return;
+      }
+      const imported = await SplashConfigManager.getInstance().importCustomVideoFromUri(ctx, uris[0]);
+      if (imported.ok) {
+        this.showSplashToast(`已设置启动视频：${imported.displayName ?? '自定义视频'}`);
+      } else {
+        this.showSplashToast(imported.error ?? '导入启动视频失败');
+      }
+    } catch (err) {
+      hilog.warn(0x3F00, 'SettingsPage', 'pickCustomSplashFromFiles error: %{public}s', `${err}`);
+      this.showSplashToast('选择文件失败，请重试');
+    } finally {
+      this.importingSplashVideo = false;
+    }
+  }
+
+  @Builder
+  SplashVideoMenu() {
+    Menu() {
+      MenuItem({ content: '启动页视频' })
+        .contentFont({ size: 13, weight: FontWeight.Medium })
+        .contentFontColor($r('sys.color.font_secondary'))
+        .enabled(false)
+
+      MenuItem({
+        content: '水墨鲸尾（默认）',
+        symbolEndIcon: this.splashPreset === 'ink_whale'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')).fontColor([$r('sys.color.icon_emphasize')])
+          : undefined
+      })
+        .contentFont({ size: 15 })
+        .onClick(() => {
+          this.showSplashMenu = false;
+          SplashConfigManager.getInstance().setPreset('ink_whale');
+        })
+
+      MenuItem({
+        content: '深海蓝鲸（经典）',
+        symbolEndIcon: this.splashPreset === 'blue_whale'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')).fontColor([$r('sys.color.icon_emphasize')])
+          : undefined
+      })
+        .contentFont({ size: 15 })
+        .onClick(() => {
+          this.showSplashMenu = false;
+          SplashConfigManager.getInstance().setPreset('blue_whale');
+        })
+
+      if (this.splashCustomPath.length > 0) {
+        MenuItem({
+          content: this.splashCustomName.length > 0 ? `已选：${this.splashCustomName}` : '已选自定义视频',
+          symbolEndIcon: this.splashPreset === 'custom'
+            ? new SymbolGlyphModifier($r('sys.symbol.checkmark')).fontColor([$r('sys.color.icon_emphasize')])
+            : undefined
+        })
+          .contentFont({ size: 15 })
+          .onClick(() => {
+            this.showSplashMenu = false;
+            SplashConfigManager.getInstance().setPreset('custom');
+          })
+      }
+
+      MenuItem({ content: '从相册选择视频...' })
+        .contentFont({ size: 15 })
+        .onClick(() => {
+          this.showSplashMenu = false;
+          this.pickCustomSplashFromGallery();
+        })
+
+      MenuItem({ content: '从文件选择视频...' })
+        .contentFont({ size: 15 })
+        .onClick(() => {
+          this.showSplashMenu = false;
+          this.pickCustomSplashFromFiles();
+        })
+
+      MenuItem({
+        content: '关闭启动视频',
+        symbolEndIcon: this.splashPreset === 'off'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')).fontColor([$r('sys.color.icon_emphasize')])
+          : undefined
+      })
+        .contentFont({ size: 15 })
+        .onClick(() => {
+          this.showSplashMenu = false;
+          SplashConfigManager.getInstance().setPreset('off');
+        })
     }
   }
 
@@ -756,6 +918,100 @@ export struct SettingsPage {
                   this.onOpenRemoteSsh();
                 }
               })
+
+              Divider()
+                .color($r('sys.color.comp_divider'))
+                .strokeWidth(0.5)
+                .margin({ left: 48, right: 16 })
+
+              // Row 5: Startup Splash Video Configuration
+              Row({ space: 12 }) {
+                SymbolGlyph($r('sys.symbol.play_circle'))
+                  .fontSize(20)
+                  .fontColor([$r('sys.color.icon_emphasize')])
+                  .renderingStrategy(SymbolRenderingStrategy.MULTIPLE_OPACITY)
+
+                Column({ space: 2 }) {
+                  Text('启动动画')
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor($r('sys.color.font_primary'))
+                    .maxLines(1)
+
+                  Text(this.importingSplashVideo ? '正在导入视频...' : '支持内置预设、相册/文件自选或关闭')
+                    .fontSize(12)
+                    .fontColor($r('sys.color.font_secondary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .layoutWeight(1)
+                .alignItems(HorizontalAlign.Start)
+
+                Row({ space: 5 }) {
+                  Text(this.getSplashSummaryLabel())
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: 130 })
+                  SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
+                    .fontSize(11)
+                    .fontColor([$r('sys.color.icon_tertiary')])
+                }
+                .alignItems(VerticalAlign.Center)
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 58 })
+              .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+              .alignItems(VerticalAlign.Center)
+              .clickEffect({ level: ClickEffectLevel.LIGHT })
+              .bindMenu(this.showSplashMenu, this.SplashVideoMenu(), {
+                placement: Placement.BottomRight,
+                onDisappear: () => {
+                  this.showSplashMenu = false;
+                }
+              })
+              .onClick(() => {
+                this.showSplashMenu = true;
+              })
+
+              if (this.splashPreset !== 'off') {
+                Divider()
+                  .color($r('sys.color.comp_divider'))
+                  .strokeWidth(0.5)
+                  .margin({ left: 48, right: 16 })
+
+                Row({ space: 10 }) {
+                  Text('静音播放')
+                    .fontSize(13)
+                    .fontColor($r('sys.color.font_secondary'))
+
+                  Toggle({ type: ToggleType.Switch, isOn: this.splashMuted })
+                    .selectedColor($r('sys.color.icon_emphasize'))
+                    .onChange((isOn: boolean) => {
+                      SplashConfigManager.getInstance().setMuted(isOn);
+                    })
+
+                  Blank()
+
+                  Button('预览效果', { type: ButtonType.Normal })
+                    .fontSize(12)
+                    .height(28)
+                    .padding({ left: 12, right: 12 })
+                    .borderRadius(14)
+                    .backgroundColor($r('sys.color.comp_background_tertiary'))
+                    .fontColor($r('sys.color.font_primary'))
+                    .onClick(() => {
+                      if (this.onPreviewSplash) {
+                        this.onPreviewSplash();
+                      }
+                    })
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 48 })
+                .padding({ left: 48, right: 16, top: 6, bottom: 8 })
+                .alignItems(VerticalAlign.Center)
+              }
             }
             .width('100%')
             .backgroundColor($r('sys.color.comp_background_list_card'))

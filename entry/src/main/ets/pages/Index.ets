@@ -41,6 +41,12 @@ import { WechatFeedbackDialog } from '../components/WechatFeedbackDialog';
 import { SplashVideoOverlay } from '../components/SplashVideoOverlay';
 import { BackgroundKeepAliveManager } from '../service/BackgroundKeepAliveManager';
 import { AppUpdateManager } from '../service/AppUpdateManager';
+import {
+  APP_STORAGE_SPLASH_CUSTOM_PATH,
+  APP_STORAGE_SPLASH_MUTED,
+  APP_STORAGE_SPLASH_PRESET,
+  SplashVideoPreset
+} from '../service/SplashConfigManager';
 
 interface StaticMimeMeta {
   mime: string;
@@ -138,6 +144,11 @@ struct Index {
   @State private isFeedbackDialogOpen: boolean = false;
   @StorageProp('appUpdateShowBadge') @Watch('syncSettingsUpdateBadge') appUpdateShowBadge: boolean = false;
   @StorageProp('appForegroundTick') @Watch('onAppForegroundTick') appForegroundTick: number = 0;
+  @StorageProp(APP_STORAGE_SPLASH_PRESET) splashPreset: SplashVideoPreset = 'ink_whale';
+  @StorageProp(APP_STORAGE_SPLASH_CUSTOM_PATH) splashCustomPath: string = '';
+  @StorageProp(APP_STORAGE_SPLASH_MUTED) splashMuted: boolean = true;
+  @State private splashSkipped: boolean = false;
+  @State private isSplashPreviewOpen: boolean = false;
   @StorageLink('swaiFileViewerPath') fileViewerPath: string = '';
   @StorageLink('swaiFileViewerSeq') @Watch('onFileViewerTrigger') fileViewerSeq: number = 0;
   @State private isFileViewerOpen: boolean = false;
@@ -1953,22 +1964,131 @@ struct Index {
               }, 300);
             })
 
-          // Fullscreen 3D video splash overlay (starts from 10s clip; stops immediately once DSH is ready)
+          // Fullscreen configurable video splash overlay (stops immediately on Skip or once DSH is ready)
           if (!this.isDshReady) {
-            SplashVideoOverlay({
-              dshEnginePort: this.dshEnginePort,
-              statusText: this.dshLoadingStatusText,
-              detailText: this.dshLoadingDetailText,
-              instantDraftText: $instantDraftText,
-              onOpenSettings: () => {
-                this.runDeferredInit();
-                this.isSettingsOpen = true;
-              },
-              onRetry: () => {
-                this.reloadDsh();
+            if (this.splashPreset !== 'off' && !this.splashSkipped) {
+              SplashVideoOverlay({
+                preset: this.splashPreset,
+                customVideoPath: this.splashCustomPath,
+                muted: this.splashMuted,
+                previewMode: false,
+                dshEnginePort: this.dshEnginePort,
+                statusText: this.dshLoadingStatusText,
+                detailText: this.dshLoadingDetailText,
+                instantDraftText: $instantDraftText,
+                onSkip: () => {
+                  this.splashSkipped = true;
+                },
+                onOpenSettings: () => {
+                  this.runDeferredInit();
+                  this.isSettingsOpen = true;
+                },
+                onRetry: () => {
+                  this.reloadDsh();
+                }
+              })
+                .transition(TransitionEffect.OPACITY.animation({ duration: 280, curve: Curve.EaseOut }))
+            } else {
+              // Lightweight fallback shell when splash video is skipped or disabled while DSH is still booting
+              Column() {
+                Row() {
+                  Row({ space: 8 }) {
+                    Circle({ width: 9, height: 9 })
+                      .fill(this.dshEnginePort > 0 ? '#10b981' : '#0284c7')
+                    Text('Swai · DeepSeek Harness')
+                      .fontSize(16)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor('#0f172a')
+                  }
+                  .layoutWeight(1)
+
+                  Row({ space: 8 }) {
+                    Button('设置', { type: ButtonType.Normal })
+                      .fontSize(12)
+                      .height(28)
+                      .padding({ left: 10, right: 10 })
+                      .borderRadius(14)
+                      .backgroundColor('#e0f2fe')
+                      .fontColor('#0284c7')
+                      .onClick(() => {
+                        this.runDeferredInit();
+                        this.isSettingsOpen = true;
+                      })
+
+                    Button('重试', { type: ButtonType.Normal })
+                      .fontSize(12)
+                      .height(28)
+                      .padding({ left: 10, right: 10 })
+                      .borderRadius(14)
+                      .backgroundColor('#f1f5f9')
+                      .fontColor('#475569')
+                      .onClick(() => {
+                        this.reloadDsh();
+                      })
+                  }
+                }
+                .width('100%')
+                .padding({ left: 16, right: 16, top: 14, bottom: 12 })
+                .backgroundColor('#ffffff')
+                .border({ width: { bottom: 0.6 }, color: '#e2e8f0' })
+
+                Column({ space: 10 }) {
+                  LoadingProgress()
+                    .width(36)
+                    .height(36)
+                    .color('#0284c7')
+
+                  Text(this.dshLoadingStatusText)
+                    .fontSize(16)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor('#0f172a')
+
+                  Text(this.dshLoadingDetailText)
+                    .fontSize(12)
+                    .fontColor('#64748b')
+                    .textAlign(TextAlign.Center)
+                    .padding({ left: 24, right: 24 })
+                }
+                .width('100%')
+                .layoutWeight(1)
+                .justifyContent(FlexAlign.Center)
+                .alignItems(HorizontalAlign.Center)
+
+                Column({ space: 6 }) {
+                  if (this.instantDraftText.trim().length > 0) {
+                    Text('草稿已暂存，界面就绪后将自动填入')
+                      .fontSize(11)
+                      .fontColor('#0284c7')
+                      .width('100%')
+                      .padding({ left: 4 })
+                  }
+                  Row({ space: 8 }) {
+                    TextInput({
+                      placeholder: '正在后台唤醒引擎，现在即可先输入想法...',
+                      text: this.instantDraftText
+                    })
+                      .layoutWeight(1)
+                      .height(42)
+                      .fontSize(14)
+                      .backgroundColor('#f8fafc')
+                      .borderRadius(21)
+                      .padding({ left: 16, right: 16 })
+                      .onChange((val: string) => {
+                        this.instantDraftText = val;
+                      })
+                  }
+                  .width('100%')
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 10, bottom: 16 })
+                .backgroundColor('#ffffff')
+                .border({ width: { top: 0.6 }, color: '#e2e8f0' })
               }
-            })
-              .transition(TransitionEffect.OPACITY.animation({ duration: 280, curve: Curve.EaseOut }))
+              .width('100%')
+              .height('100%')
+              .backgroundColor('#f8fafc')
+              .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut }))
+            }
           }
         }
         .width('100%')
@@ -2030,6 +2150,9 @@ struct Index {
         },
         onOpenAbout: () => {
           this.isAboutOpen = true;
+        },
+        onPreviewSplash: () => {
+          this.isSplashPreviewOpen = true;
         }
       })
 
@@ -2184,6 +2307,24 @@ struct Index {
         .backgroundColor('#FFFFFF')
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         .zIndex(920)
+      }
+
+      if (this.isSplashPreviewOpen) {
+        SplashVideoOverlay({
+          preset: this.splashPreset,
+          customVideoPath: this.splashCustomPath,
+          muted: this.splashMuted,
+          previewMode: true,
+          dshEnginePort: this.dshEnginePort,
+          statusText: '',
+          detailText: '',
+          instantDraftText: $instantDraftText,
+          onSkip: () => {
+            this.isSplashPreviewOpen = false;
+          }
+        })
+          .zIndex(980)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut }))
       }
 
     }

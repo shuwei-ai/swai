@@ -10,6 +10,7 @@ import { AgentWorkspace } from '../agent/tools/AgentWorkspace';
 import { DshAgentManager } from '../agent/dsh/DshAgentManager';
 import { BackgroundKeepAliveManager } from '../service/BackgroundKeepAliveManager';
 import { AppUpdateManager } from '../service/AppUpdateManager';
+import { SplashConfigManager } from '../service/SplashConfigManager';
 
 const TAG: string = 'SwShell';
 const DOMAIN: number = 0x3201;
@@ -23,6 +24,9 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('abilityContext', this.context);
     AppStorage.setOrCreate('appForegroundTick', 0);
     AppStorage.setOrCreate('appInBackground', false);
+
+    // Load splash video config synchronously (<1ms) so Index.ets first frame has zero flicker
+    SplashConfigManager.getInstance().init(this.context);
 
     // Pre-warm DSH runtime and embedded Node engine FIRST so libnode.so + Node boot run in parallel
     // with synchronous WebView engine initialization (~190ms) and window creation.
