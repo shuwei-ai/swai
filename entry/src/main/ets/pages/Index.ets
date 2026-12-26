@@ -57,15 +57,24 @@ class SwaiWebBridge {
   private onUiMountedCallback?: () => void;
   private onOpenSettingsCallback?: () => void;
   private onOpenFeedbackCallback?: () => void;
+  private onDshBackStateCallback?: (canGoBack: boolean) => void;
 
   constructor(
     onUiMountedCallback?: () => void,
     onOpenSettingsCallback?: () => void,
-    onOpenFeedbackCallback?: () => void
+    onOpenFeedbackCallback?: () => void,
+    onDshBackStateCallback?: (canGoBack: boolean) => void
   ) {
     this.onUiMountedCallback = onUiMountedCallback;
     this.onOpenSettingsCallback = onOpenSettingsCallback;
     this.onOpenFeedbackCallback = onOpenFeedbackCallback;
+    this.onDshBackStateCallback = onDshBackStateCallback;
+  }
+
+  setDshBackState(canGoBack: boolean): void {
+    if (this.onDshBackStateCallback) {
+      this.onDshBackStateCallback(!!canGoBack);
+    }
   }
 
   notifyUiMounted(): void {
@@ -126,6 +135,8 @@ struct Index {
     this.isSettingsOpen = true;
   }, () => {
     this.isFeedbackDialogOpen = true;
+  }, (canGoBack: boolean) => {
+    this.dshCanGoBack = canGoBack;
   });
   // Shell Console States
   @State private host: string = '127.0.0.1';
@@ -184,6 +195,7 @@ struct Index {
   @State private instantDraftText: string = '';
   private isAutoLoadingDsh: boolean = false;
   private dshWebAttached: boolean = false;
+  private dshCanGoBack: boolean = false;
   private pendingDshUrl: string = '';
   private lastLoadedDshUrl: string = '';
   private dshRenderNeedsRecover: boolean = false;
@@ -291,6 +303,7 @@ struct Index {
       return;
     }
     try {
+      this.dshCanGoBack = false;
       this.dshWebviewController.loadUrl(url);
     } catch (_e) {
       this.pendingDshUrl = url;
@@ -600,6 +613,12 @@ struct Index {
           if (typeof window.__swaiEnsureSettingsBtn === 'function') {
             window.__swaiEnsureSettingsBtn();
           }
+          if (typeof window.__swaiBindLayoutBack === 'function') {
+            window.__swaiBindLayoutBack();
+          }
+          if (typeof window.__swaiSyncBackState === 'function') {
+            window.__swaiSyncBackState();
+          }
           return;
         }
         window.__swaiHeaderSettingsMounted = true;
@@ -714,6 +733,218 @@ struct Index {
         }
 
         window.__swaiEnsureSettingsBtn = ensureSettingsBtn;
+
+        // ---- Layered Back Navigation Support for DSH WebView ----
+        var lastBackState = null;
+        var layoutBackBound = false;
+
+        function isVisibleLayer(el) {
+          if (!el || !el.isConnected) return false;
+          if (el.hasAttribute('hidden') || el.closest('[hidden], [inert]')) return false;
+          var style = window.getComputedStyle(el);
+          if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+            return false;
+          }
+          var rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        }
+
+        function getVisibleLayers(selector) {
+          var list = document.querySelectorAll(selector);
+          var out = [];
+          for (var i = 0; i < list.length; i++) {
+            if (isVisibleLayer(list[i])) {
+              out.push(list[i]);
+            }
+          }
+          return out;
+        }
+
+        function getLayoutStateSafe() {
+          try {
+            if (window.__swaiLayout && typeof window.__swaiLayout.getState === 'function') {
+              return window.__swaiLayout.getState();
+            }
+          } catch (_e) {}
+          return null;
+        }
+
+        function isRightbarVisible() {
+          var st = getLayoutStateSafe();
+          if (st) {
+            return !!st.rightbarShown;
+          }
+          var cols = document.querySelectorAll('[data-rightbar-col]');
+          for (var i = 0; i < cols.length; i++) {
+            var c = cols[i];
+            if (isVisibleLayer(c) && c.getBoundingClientRect().width > 20) {
+              return true;
+            }
+          }
+          return false;
+        }
+
+        function isGlobalPanelOpen() {
+          var st = getLayoutStateSafe();
+          if (st) {
+            return st.activePanelId !== null && st.activePanelId !== undefined;
+          }
+          return !!document.querySelector('[data-global-panel]');
+        }
+
+        function isNarrowSidebarOpen() {
+          var st = getLayoutStateSafe();
+          if (st && st.narrowExpanded) {
+            return true;
+          }
+          return getVisibleLayers('[data-shortcut-modal="sidebar"]').length > 0;
+        }
+
+        function computeCanGoBack() {
+          if (getVisibleLayers('[data-menu-popup], [role="menu"]').length > 0) return true;
+          if (getVisibleLayers('[role="dialog"][aria-modal="true"]').length > 0) return true;
+          if (isNarrowSidebarOpen()) return true;
+          if (isRightbarVisible()) return true;
+          if (isGlobalPanelOpen()) return true;
+          return false;
+        }
+
+        function syncBackState() {
+          var canBack = false;
+          try {
+            canBack = computeCanGoBack();
+          } catch (_e) {
+            canBack = false;
+          }
+          if (canBack !== lastBackState) {
+            lastBackState = canBack;
+            if (window.swaiBridge && typeof window.swaiBridge.setDshBackState === 'function') {
+              try {
+                window.swaiBridge.setDshBackState(canBack);
+              } catch (_be) {}
+            }
+          }
+          return canBack;
+        }
+
+        function dispatchEscapeKey() {
+          var target = document.activeElement && document.activeElement !== document.body
+            ? document.activeElement
+            : (document.body || document.documentElement || document);
+          var ev = new KeyboardEvent('keydown', {
+            key: 'Escape',
+            code: 'Escape',
+            keyCode: 27,
+            which: 27,
+            bubbles: true,
+            cancelable: true
+          });
+          target.dispatchEvent(ev);
+          return ev.defaultPrevented;
+        }
+
+        function tryClickCloseIn(container) {
+          if (!container) return false;
+          var closeSelectors = [
+            'button[aria-label*="关闭"]',
+            'button[aria-label*="Close" i]',
+            'button[title*="关闭"]',
+            'button[title*="Close" i]',
+            'button[aria-label*="返回"]',
+            'button[aria-label*="Back" i]'
+          ];
+          for (var i = 0; i < closeSelectors.length; i++) {
+            var btn = container.querySelector(closeSelectors[i]);
+            if (btn && !btn.disabled && isVisibleLayer(btn)) {
+              btn.click();
+              return true;
+            }
+          }
+          return false;
+        }
+
+        window.__swaiSyncBackState = syncBackState;
+        window.__swaiBindLayoutBack = function() {
+          if (layoutBackBound) {
+            syncBackState();
+            return;
+          }
+          if (window.__swaiLayout && typeof window.__swaiLayout.subscribe === 'function') {
+            layoutBackBound = true;
+            try {
+              window.__swaiLayout.subscribe(function() {
+                scheduleEnsure();
+              });
+            } catch (_e) {}
+          }
+          syncBackState();
+        };
+
+        window.__swaiHandleBack = function() {
+          // Layer 1 & 2: Topmost menu / popup / modal dialog (incl. Settings) / narrow sidebar drawer
+          var topMenus = getVisibleLayers('[data-menu-popup], [role="menu"]');
+          var topDialogs = getVisibleLayers('[role="dialog"][aria-modal="true"]');
+          if (topMenus.length > 0 || topDialogs.length > 0) {
+            var topEl = topMenus.length > 0 ? topMenus[topMenus.length - 1] : topDialogs[topDialogs.length - 1];
+            var isSidebarModal = topEl && topEl.getAttribute('data-shortcut-modal') === 'sidebar';
+            dispatchEscapeKey();
+            setTimeout(function() {
+              if (topEl && isVisibleLayer(topEl)) {
+                if (!tryClickCloseIn(topEl) && isSidebarModal && window.__swaiLayout && typeof window.__swaiLayout.toggleSidebar === 'function') {
+                  try { window.__swaiLayout.toggleSidebar(); } catch (_se) {}
+                }
+              }
+              syncBackState();
+            }, 60);
+            return 'modal';
+          }
+
+          // Fallback for narrow sidebar drawer if open without dialog role
+          if (isNarrowSidebarOpen()) {
+            if (window.__swaiLayout && typeof window.__swaiLayout.toggleSidebar === 'function') {
+              try { window.__swaiLayout.toggleSidebar(); } catch (_se) {}
+            } else {
+              dispatchEscapeKey();
+            }
+            setTimeout(syncBackState, 60);
+            return 'sidebar';
+          }
+
+          // Layer 3: Rightbar (files, terminal, preview, deliverables)
+          if (isRightbarVisible()) {
+            if (window.__swaiLayout && typeof window.__swaiLayout.closeRightbar === 'function') {
+              try { window.__swaiLayout.closeRightbar(); } catch (_re) {}
+            } else {
+              var rb = document.querySelector('[data-rightbar-col]');
+              tryClickCloseIn(rb);
+            }
+            setTimeout(syncBackState, 60);
+            return 'rightbar';
+          }
+
+          // Layer 4: Global main panel (plugins, connectors, schedules, etc.)
+          if (isGlobalPanelOpen()) {
+            var panelEl = document.querySelector('[data-global-panel]');
+            var consumed = dispatchEscapeKey();
+            if (!consumed) {
+              // Step back within panel sub-view if a back button exists, otherwise return to conversation
+              var backBtn = panelEl ? panelEl.querySelector('button[aria-label*="返回"], button[aria-label*="Back" i]') : null;
+              if (backBtn && !backBtn.disabled && isVisibleLayer(backBtn)) {
+                backBtn.click();
+              } else if (window.__swaiLayout && typeof window.__swaiLayout.selectPanel === 'function') {
+                try { window.__swaiLayout.selectPanel(null); } catch (_pe) {}
+              } else {
+                tryClickCloseIn(panelEl);
+              }
+            }
+            setTimeout(syncBackState, 60);
+            return 'panel';
+          }
+
+          syncBackState();
+          return 'root';
+        };
+
         var rafScheduled = false;
         function scheduleEnsure() {
           if (rafScheduled) return;
@@ -721,16 +952,23 @@ struct Index {
           requestAnimationFrame(function() {
             rafScheduled = false;
             try { ensureSettingsBtn(); } catch (_e) {}
+            try { syncBackState(); } catch (_e2) {}
           });
         }
 
+        window.__swaiBindLayoutBack();
         ensureSettingsBtn();
-        setTimeout(ensureSettingsBtn, 300);
-        setTimeout(ensureSettingsBtn, 1000);
+        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 300);
+        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 1000);
 
         if (typeof MutationObserver !== 'undefined' && document.body) {
           var obs = new MutationObserver(scheduleEnsure);
-          obs.observe(document.body, { childList: true, subtree: true });
+          obs.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['inert', 'hidden', 'aria-modal', 'data-global-panel', 'data-sidebar-collapsed', 'data-rightbar-fullscreen']
+          });
         }
         window.addEventListener('resize', scheduleEnsure);
       })();
@@ -876,6 +1114,14 @@ struct Index {
     }
     if (this.activeMainTab !== 'dsh') {
       this.exitSubpageToParent();
+      return true;
+    }
+    if (this.dshWebAttached && this.dshCanGoBack) {
+      try {
+        this.dshWebviewController.runJavaScript(
+          `if (typeof window.__swaiHandleBack === 'function') { window.__swaiHandleBack(); }`
+        ).catch(() => {});
+      } catch (_backErr) {}
       return true;
     }
     return false;
@@ -1804,7 +2050,7 @@ struct Index {
             .javaScriptProxy({
               object: this.swaiWebBridge,
               name: 'swaiBridge',
-              methodList: ['openUrl', 'copyToClipboard', 'notifyUiMounted', 'openSettings', 'openFeedback'],
+              methodList: ['openUrl', 'copyToClipboard', 'notifyUiMounted', 'openSettings', 'openFeedback', 'setDshBackState'],
               controller: this.dshWebviewController
             })
             .onInterceptRequest((event?: OnInterceptRequestEvent): WebResourceResponse => {
@@ -1863,6 +2109,7 @@ struct Index {
             })
             .onPageBegin(() => {
               this.isDshLoading = true;
+              this.dshCanGoBack = false;
               try {
                 this.dshWebviewController.runJavaScript(`
                   (function() {

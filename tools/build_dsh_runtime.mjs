@@ -123,6 +123,37 @@ function pruneNodeModules(nodeModulesDir) {
   return { removedFiles, removedBytes };
 }
 
+function patchLayoutBackHook(nodeModulesDir) {
+  const layoutPath = path.join(nodeModulesDir, '@deepseek-ai/dsh-client-ui-layout/lib/client.js');
+  if (!fs.existsSync(layoutPath)) {
+    return;
+  }
+  let src = fs.readFileSync(layoutPath, 'utf8');
+  if (src.includes('SWAI_LAYOUT_BACK_HOOK')) {
+    return;
+  }
+  const target = 'const layout=new LayoutController(instance.actions,id=>ctx.slots.entries(`main`).some(entry=>entry.options.key===id),panelInfo);';
+  if (src.includes(target)) {
+    const hook =
+      '/* SWAI_LAYOUT_BACK_HOOK */' +
+      'try{' +
+      'window.__swaiLayout={' +
+      'getState:()=>{const s=instance.getSnapshot();return{activePanelId:s.panelInfo.activePanelId,narrowExpanded:!!s.layoutInfo.narrowExpanded,rightbarShown:!!s.layoutInfo.rightbarShown,rightbarFullscreen:!!s.layoutInfo.rightbarFullscreen}},' +
+      'selectPanel:id=>layout.selectPanel(id),' +
+      'closeRightbar:()=>layout.closeRightbar(),' +
+      'toggleSidebar:()=>layout.toggleSidebar(),' +
+      'subscribe:fn=>instance.subscribe(fn)' +
+      '};' +
+      'if(typeof window.__swaiBindLayoutBack===`function`){window.__swaiBindLayoutBack()}' +
+      '}catch(_swaiLayoutErr){}';
+    src = src.replace(target, target + hook);
+    fs.writeFileSync(layoutPath, src);
+    console.log('[build_dsh_runtime] Patched dsh-client-ui-layout with window.__swaiLayout back hook');
+  } else {
+    console.warn('[build_dsh_runtime] WARNING: Could not patch dsh-client-ui-layout back hook');
+  }
+}
+
 function patchFrontendStaticCache(nodeModulesDir) {
   const staticPath = path.join(nodeModulesDir, '@deepseek-ai/dsh-host-frontend-static/lib/index.js');
   if (!fs.existsSync(staticPath)) {
@@ -819,6 +850,7 @@ function main() {
     patchFrontendStaticCache(path.join(staging, 'node_modules'));
     patchBlankSessionPermissionSync(path.join(staging, 'node_modules'));
     patchPluginManagerLiveReconcile(path.join(staging, 'node_modules'));
+    patchLayoutBackHook(path.join(staging, 'node_modules'));
     prebundleActiveCordisPlugins(staging, path.join(staging, 'node_modules'));
 
     // Prune dev-only artifacts & non-target native binaries

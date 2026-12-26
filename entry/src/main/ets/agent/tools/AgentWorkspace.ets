@@ -20,7 +20,7 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.3.0-rc.4';
 const DSH_ARCHIVE_STAMP: string = '0.3.0-rc.4-slim1-bundle9-wb-asr-spin';
-const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf53-overlay-pause-resume';
+const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf54-dsh-layout-back-hook';
 const BUILTIN_DSH_SKILLS: string[] = [
   'hmos-calendar',
   'hmos-files',
@@ -658,6 +658,9 @@ export class AgentWorkspace {
     // via configEditor even when hmr is disabled on mobile
     this.patchDshPluginManager(runtimeDir);
 
+    // Expose DSH layout controller state/actions on window.__swaiLayout for layered system back navigation
+    this.patchDshLayoutBackHook(runtimeDir);
+
     try {
       const ccDir = `${runtimeDir}/.compile-cache`;
       const filesDir = this.context?.filesDir ?? '';
@@ -1228,6 +1231,48 @@ export class AgentWorkspace {
       hilog.warn(DOMAIN, TAG, 'SWAI_FEEDBACK_WECHAT_OA target not found in %{public}s', accountPath);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'Failed to patch dsh-client-ui-settings-account feedback: %{public}s', `${e}`);
+    }
+  }
+
+  /**
+   * Patches @deepseek-ai/dsh-client-ui-layout/lib/client.js to expose the live LayoutController
+   * and store snapshot on window.__swaiLayout so HarmonyOS system back gestures can step back
+   * cleanly through modals, drawers, rightbar, and global panels before exiting the app.
+   */
+  private patchDshLayoutBackHook(runtimeDir: string): void {
+    try {
+      const layoutPath = `${runtimeDir}/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js`;
+      if (!fs.accessSync(layoutPath)) {
+        return;
+      }
+      let curContent = fs.readTextSync(layoutPath);
+      if (curContent.includes('SWAI_LAYOUT_BACK_HOOK')) {
+        return;
+      }
+      const target = 'const layout=new LayoutController(instance.actions,id=>ctx.slots.entries(`main`).some(entry=>entry.options.key===id),panelInfo);';
+      if (curContent.includes(target)) {
+        const hook =
+          '/* SWAI_LAYOUT_BACK_HOOK */' +
+          'try{' +
+          'window.__swaiLayout={' +
+          'getState:()=>{const s=instance.getSnapshot();return{activePanelId:s.panelInfo.activePanelId,narrowExpanded:!!s.layoutInfo.narrowExpanded,rightbarShown:!!s.layoutInfo.rightbarShown,rightbarFullscreen:!!s.layoutInfo.rightbarFullscreen}},' +
+          'selectPanel:id=>layout.selectPanel(id),' +
+          'closeRightbar:()=>layout.closeRightbar(),' +
+          'toggleSidebar:()=>layout.toggleSidebar(),' +
+          'subscribe:fn=>instance.subscribe(fn)' +
+          '};' +
+          'if(typeof window.__swaiBindLayoutBack===`function`){window.__swaiBindLayoutBack()}' +
+          '}catch(_swaiLayoutErr){}';
+        curContent = curContent.replace(target, target + hook);
+        const file = fs.openSync(layoutPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        fs.writeSync(file.fd, curContent);
+        fs.closeSync(file);
+        hilog.info(DOMAIN, TAG, 'Enforced SWAI_LAYOUT_BACK_HOOK at %{public}s', layoutPath);
+        return;
+      }
+      hilog.warn(DOMAIN, TAG, 'SWAI_LAYOUT_BACK_HOOK target not found in %{public}s', layoutPath);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'Failed to patch dsh-client-ui-layout back hook: %{public}s', `${e}`);
     }
   }
 
