@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Swai 用户协议</title>
+  <meta name="description" content="Swai 用户协议：适用于 HarmonyOS NEXT 端侧个人智能体应用 Swai。" />
+  <link rel="icon" type="image/png" href="images/logo.png" />
+  <style>
+    :root {
+      --bg: #050914;
+      --surface: #0b1326;
+      --surface-elevated: #111c36;
+      --ink: #f8fafc;
+      --body: #cbd5e1;
+      --muted: #94a3b8;
+      --border: rgba(248, 250, 252, 0.1);
+      --accent: #38bdf8;
+      --accent-deep: #2563eb;
+      --warn-bg: rgba(56, 189, 248, 0.08);
+      --warn-border: rgba(56, 189, 248, 0.34);
+      --font-sans: 'HarmonyOS Sans SC', 'PingFang SC', -apple-system, BlinkMacSystemFont, 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.85;
+      color: var(--body);
+      background:
+        radial-gradient(1100px 520px at 78% -8%, rgba(37, 99, 235, 0.22), transparent 62%),
+        radial-gradient(820px 440px at 8% 4%, rgba(56, 189, 248, 0.12), transparent 60%),
+        var(--bg);
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      border-bottom: 1px solid var(--border);
+      background: rgba(5, 9, 20, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    .topbar-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: 0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 28px; height: 28px; border-radius: 8px; }
+    .brand-sub {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 14px;
+      padding-left: 10px;
+      border-left: 1px solid var(--border);
+    }
+
+    .topbar-back {
+      color: var(--muted);
+      font-size: 14px;
+      white-space: nowrap;
+      transition: color 0.2s ease;
+    }
+    .topbar-back:hover { color: var(--ink); text-decoration: none; }
+
+    .wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 56px 24px 88px;
+    }
+
+    .doc-head {
+      padding-bottom: 28px;
+      margin-bottom: 34px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 14px;
+      padding: 5px 12px;
+      border: 1px solid var(--warn-border);
+      border-radius: 999px;
+      background: var(--warn-bg);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      color: var(--ink);
+      font-size: clamp(28px, 4.2vw, 40px);
+      line-height: 1.25;
+      letter-spacing: -0.01em;
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 22px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .lead {
+      margin: 0 0 28px;
+      color: var(--body);
+      font-size: 16.5px;
+    }
+
+    .notice {
+      margin: 0 0 38px;
+      padding: 20px 22px;
+      border: 1px solid var(--warn-border);
+      border-left: 3px solid var(--accent);
+      border-radius: 12px;
+      background: var(--warn-bg);
+      color: var(--body);
+      font-size: 15px;
+    }
+    .notice strong { color: var(--ink); }
+
+    .toc {
+      margin: 0 0 46px;
+      padding: 22px 24px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(17, 28, 54, 0.72), rgba(11, 19, 38, 0.72));
+    }
+    .toc-title {
+      margin: 0 0 12px;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .toc ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      columns: 2;
+      column-gap: 28px;
+    }
+    .toc li { margin: 0 0 6px; break-inside: avoid; font-size: 14.5px; }
+    .toc a { color: var(--muted); }
+    .toc a:hover { color: var(--accent); text-decoration: none; }
+
+    section {
+      padding: 4px 0 30px;
+      scroll-margin-top: 84px;
+    }
+
+    h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin: 0 0 14px;
+      color: var(--ink);
+      font-size: 21px;
+      line-height: 1.4;
+      letter-spacing: 0.01em;
+    }
+    h2 .num {
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    h3 {
+      margin: 22px 0 8px;
+      color: var(--ink);
+      font-size: 16.5px;
+      font-weight: 700;
+    }
+
+    p { margin: 0 0 12px; }
+
+    ul, ol.plain {
+      margin: 0 0 14px;
+      padding-left: 22px;
+    }
+    li { margin: 0 0 8px; }
+    li::marker { color: var(--accent); }
+
+    .clause {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      gap: 4px;
+      margin: 0 0 12px;
+    }
+    .clause .no {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      line-height: 1.95;
+    }
+
+    .kv {
+      margin: 4px 0 0;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(17, 28, 54, 0.55);
+      font-size: 15px;
+    }
+    .kv p { margin: 0 0 6px; }
+    .kv p:last-child { margin-bottom: 0; }
+    .kv strong { color: var(--ink); }
+
+    code {
+      padding: 1px 6px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+    }
+
+    .footer {
+      margin-top: 26px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .footer p { margin: 0 0 8px; }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
+
+    @media (max-width: 640px) {
+      body { font-size: 15.5px; line-height: 1.8; }
+      .topbar-inner { padding: 12px 18px; }
+      .brand-sub { display: none; }
+      .wrap { padding: 38px 18px 64px; }
+      .toc ol { columns: 1; }
+      .toc { padding: 18px; }
+      .notice { padding: 16px 16px; }
+      .clause { grid-template-columns: 44px 1fr; }
+      h2 { font-size: 19px; }
+      h2 .num { font-size: 14px; }
+    }
+
+    @media print {
+      body { background: #fff; color: #1f2937; }
+      .topbar, .toc { display: none; }
+      .wrap { max-width: none; padding: 0; }
+      h1, h2, h3, .kv strong, .notice strong { color: #111827; }
+      .eyebrow, .notice, .kv { border-color: #cbd5e1; background: #f8fafc; color: #1f2937; }
+      a { color: #1d4ed8; }
+      section { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <img src="images/logo.png" alt="Swai" />
+        <span>Swai</span>
+        <span class="brand-sub">用户协议</span>
+      </a>
+      <a class="topbar-back" href="./index.html">返回官网 →</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <header class="doc-head">
+      <p class="eyebrow">Swai 法律文档</p>
+      <h1>Swai 用户协议</h1>
+      <p class="meta">
+        <span>更新日期：2026年12月28日</span>
+        <span>生效日期：2026年12月28日</span>
+        <span>适用版本：Swai 1.0 及以上</span>
+      </p>
+    </header>
+
+    <p class="lead">
+      欢迎使用 Swai！本协议是您与 Swai 开发者（以下简称“我们”）之间就下载、安装、启动及使用 Swai 应用软件及相关服务（以下简称“本服务”）所订立的协议。请您在使用的任何环节之前，仔细阅读本协议全部条款，特别是以醒目方式提示的免责、责任限制、争议解决等条款。
+    </p>
+
+    <div class="notice">
+      <strong>特别提示：</strong>您点击“同意”、安装、启动或以其他任何方式使用 Swai，即表示您已充分阅读、理解并同意接受本协议及《Swai 隐私政策》的全部内容。若您不同意本协议的任何条款，请立即停止安装或使用。Swai 具备对话辅助、跨应用自动化操作、终端与远程连接等能力，相关操作可能对您的设备、数据或第三方应用产生影响，请您在充分理解功能与风险后谨慎使用。
+    </div>
+
+    <nav class="toc" aria-label="协议目录">
+      <p class="toc-title">目录</p>
+      <ol>
+        <li><a href="#s1">一、协议的接受与适用</a></li>
+        <li><a href="#s2">二、产品与服务说明</a></li>
+        <li><a href="#s3">三、软件获取、更新与无需账号</a></li>
+        <li><a href="#s4">四、第三方模型与外部服务</a></li>
+        <li><a href="#s5">五、用户行为规范</a></li>
+        <li><a href="#s6">六、AI 生成内容与自动化风险提示</a></li>
+        <li><a href="#s7">七、个人信息保护</a></li>
+        <li><a href="#s8">八、知识产权与开源许可</a></li>
+        <li><a href="#s9">九、免责声明与责任限制</a></li>
+        <li><a href="#s10">十、服务变更、中断与终止</a></li>
+        <li><a href="#s11">十一、协议的修改</a></li>
+        <li><a href="#s12">十二、法律适用与争议解决</a></li>
+        <li><a href="#s13">十三、其他</a></li>
+      </ol>
+    </nav>
+
+    <section id="s1">
+      <h2><span class="num">01</span>协议的接受与适用</h2>
+      <div class="clause"><span class="no">1.1</span><span>本协议构成您与我们之间具有约束力的法律文件。您一经下载、安装、启动或以任何方式使用 Swai，即视为您已阅读、理解并同意受本协议约束。</span></div>
+      <div class="clause"><span class="no">1.2</span><span>若您未满 18 周岁或未达到您所在国家或地区的法定成年年龄，请在监护人陪同下阅读本协议，并在取得监护人同意后使用。未满 14 周岁的儿童不得使用本服务。</span></div>
+      <div class="clause"><span class="no">1.3</span><span>《Swai 隐私政策》是本协议不可分割的组成部分。本协议与隐私政策就个人信息保护事项的约定不一致的，以隐私政策为准；其余事项以本协议为准。</span></div>
+      <div class="clause"><span class="no">1.4</span><span>您通过第三方应用商店、软件包或其他渠道获取本软件的，还应遵守相应渠道的规则。</span></div>
+    </section>
+
+    <section id="s2">
+      <h2><span class="num">02</span>产品与服务说明</h2>
+      <div class="clause"><span class="no">2.1</span><span>Swai 是一款面向 HarmonyOS NEXT 的端侧个人智能体应用。本服务主要包括：智能体对话与任务规划、语音输入、日历与位置相关能力、跨应用界面自动化、内置浏览器与网页自动化、终端与离线代码沙箱、SSH 远程连接、自定义技能与 MCP 扩展、软件更新检查等功能，具体以您实际使用的版本为准。</span></div>
+      <div class="clause"><span class="no">2.2</span><span>本服务部分能力依赖 HarmonyOS 系统接口、无线调试通道、您自行配置的模型服务或远程主机。相关能力可能因设备型号、系统版本、权限设置、网络环境或第三方服务调整而受限或不可用。</span></div>
+      <div class="clause"><span class="no">2.3</span><span>我们可能基于业务发展、安全、合规或维护需要，对功能进行升级、调整、暂停或下线，并依法通过应用内提示、版本说明或官网公告等方式通知您。</span></div>
+    </section>
+
+    <section id="s3">
+      <h2><span class="num">03</span>软件获取、更新与无需账号</h2>
+      <div class="clause"><span class="no">3.1</span><span>Swai 核心功能不要求您注册或登录我们的账号。为使用特定功能，您可能需要自行提供模型服务 API 密钥、SSH 凭据、第三方平台 Cookie 等配置信息，该等信息由您自行保管并承担相应责任。</span></div>
+      <div class="clause"><span class="no">3.2</span><span>本软件为开源软件，源代码以 Apache-2.0 许可发布于 GitHub（<a href="https://github.com/shuwei-ai/swai" target="_blank" rel="noopener noreferrer">github.com/shuwei-ai/swai</a>）。您可以自行编译、签名、安装和分发本软件，但应遵守开源许可及本协议。</span></div>
+      <div class="clause"><span class="no">3.3</span><span>应用检查更新时仅访问 GitHub Releases 接口获取版本信息，不会上传您的个人信息。</span></div>
+    </section>
+
+    <section id="s4">
+      <h2><span class="num">04</span>第三方模型与外部服务</h2>
+      <div class="clause"><span class="no">4.1</span><span>Swai 不运营用于对话推理的自有云端服务器。为实现对话、推理与任务执行，当您配置并使用第三方大模型服务时，您输入的对话内容、上传或指定的图片和文件，以及执行任务所必需的屏幕内容与上下文信息，将由 Swai 直接从您的设备发送至您所选择的模型服务商。</span></div>
+      <div class="clause"><span class="no">4.2</span><span>第三方模型服务由相应服务商独立提供并独立承担责任。其服务质量、内容输出、可用性、计费规则及隐私政策均由服务商决定，您应遵守其服务条款与隐私政策，相关费用由您与服务商结算。</span></div>
+      <div class="clause"><span class="no">4.3</span><span>若您选择并使用部署于中国境外的模型服务商，相关信息可能传输至中国境外。该传输由您主动选择并触发，请您在配置前充分了解相应服务商的数据保护水平与隐私政策，并谨慎提供个人信息。</span></div>
+      <div class="clause"><span class="no">4.4</span><span>本服务支持接入您自行配置的 SSH 服务器、MCP 服务器或其他外部服务。该等外部服务同样由第三方或您自行提供，我们不对其可用性、安全性或数据政策承担责任。</span></div>
+    </section>
+
+    <section id="s5">
+      <h2><span class="num">05</span>用户行为规范</h2>
+      <div class="clause"><span class="no">5.1</span><span>您在使用本服务时，应遵守《中华人民共和国网络安全法》《数据安全法》《个人信息保护法》等法律法规及您所在地的法律法规，并尊重社会公德与公共秩序。</span></div>
+      <div class="clause"><span class="no">5.2</span><span>您不得利用 Swai 从事下列行为：</span></div>
+      <ul>
+        <li>危害国家安全、荣誉和利益，或传播危及社会稳定、公共秩序的内容；</li>
+        <li>生成、传播色情、暴力、恐怖、赌博、诈骗、侮辱诽谤或侵害他人合法权益的内容；</li>
+        <li>未经授权侵入、控制、干扰他人设备、账号、网络或信息系统，或非法获取、买卖、提供他人个人信息；</li>
+        <li>批量注册、操控账号，恶意刷量、抢购、发帖，或绕过第三方应用的风控、验证码、付费墙等安全机制；</li>
+        <li>制作、传播恶意代码，或利用本服务发起攻击、破坏网络与服务正常运营；</li>
+        <li>以任何方式规避、破坏本服务或第三方服务的安全措施，或删除、篡改权利声明；</li>
+        <li>其他违反法律法规、公序良俗或第三方合法协议的行为。</li>
+      </ul>
+      <div class="clause"><span class="no">5.3</span><span>当您使用跨应用自动化、终端、代码沙箱、SSH 远程连接或 MCP 扩展等功能时，您应确认您对相关设备、账号、系统及数据拥有合法使用权限，并遵守目标应用或系统的用户协议与使用规则。您的指令、自动化操作及由此产生的后果由您自行承担。</span></div>
+      <div class="clause"><span class="no">5.4</span><span>您不得将本服务用于向他人提供违法服务，或用于任何可能对我们、第三方或您自身造成损害的场景。</span></div>
+    </section>
+
+    <section id="s6">
+      <h2><span class="num">06</span>AI 生成内容与自动化风险提示</h2>
+      <div class="clause"><span class="no">6.1</span><span>本服务生成的内容（包括文本、图片、代码、操作方案等）由人工智能模型自动生成，受模型能力、输入信息及外部环境影响，可能存在错误、遗漏、过时或不准确，也可能出现与事实不符的“幻觉”。前述内容仅供辅助参考，不构成医疗、法律、金融、投资或其他专业意见；涉及重大决策的，请咨询专业人士并自行核实。</span></div>
+      <div class="clause"><span class="no">6.2</span><span>智能体可能误解您的指令或产生执行偏差，跨应用自动化操作可能误触、误发、误删、误付或产生费用。在涉及支付、账号安全、数据删除、对外发布等重要操作前，请您务必确认并在必要时做好备份。</span></div>
+      <div class="clause"><span class="no">6.3</span><span>本服务不具备人工审核机制。若您通过本服务发布或传播内容，应自行确保内容合法合规；我们会依法配合有权机关的要求。</span></div>
+      <div class="clause"><span class="no">6.4</span><span>您应确保向本服务提供的输入内容（包括文字、图片、文件等）不侵犯他人知识产权、商业秘密或其他合法权益。生成内容的权属与使用规则，适用法律法规及您所使用模型服务商的相关条款。</span></div>
+    </section>
+
+    <section id="s7">
+      <h2><span class="num">07</span>个人信息保护</h2>
+      <div class="clause"><span class="no">7.1</span><span>我们重视您的个人信息保护。我们如何处理您的信息、您享有的权利以及如何联系我们，请查阅<a href="https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&amp;agreementId=2115524923379212736" target="_blank" rel="noopener noreferrer">《Swai 隐私政策》</a>。</span></div>
+      <div class="clause"><span class="no">7.2</span><span>本地优先：您与智能体的对话记录、工作区文件、应用设置、模型服务配置与 API 密钥、SSH/ADB 连接凭据等数据均保存在您的设备本地，我们不运营用于收集或存储上述内容的服务器。</span></div>
+      <div class="clause"><span class="no">7.3</span><span>您可以随时在应用内修改或删除相关配置与数据，在系统设置中撤销已授予的权限，或通过清除应用数据、卸载应用删除本地保存的全部数据。</span></div>
+    </section>
+
+    <section id="s8">
+      <h2><span class="num">08</span>知识产权与开源许可</h2>
+      <div class="clause"><span class="no">8.1</span><span>Swai 的名称、标识、Logo、界面设计、文档及由我们独立开发的非开源部分，其知识产权归我们或相关权利人所有。开源代码部分依 Apache-2.0 许可授权，本协议不限制您依据开源许可享有的权利。</span></div>
+      <div class="clause"><span class="no">8.2</span><span>未经我们书面许可，您不得将 Swai 名称、标识用于商业宣传，或在未经许可的情况下以任何方式暗示您与我们存在合作、赞助或背书关系。</span></div>
+      <div class="clause"><span class="no">8.3</span><span>本服务所依赖的第三方组件、模型及服务，其知识产权归相应权利人所有，您应遵守其开源许可或服务条款。</span></div>
+    </section>
+
+    <section id="s9">
+      <h2><span class="num">09</span>免责声明与责任限制</h2>
+      <div class="clause"><span class="no">9.1</span><span>本服务按“现状”和“可用”状态提供。在法律允许的最大范围内，我们不对本服务作出任何明示或默示的保证，包括但不限于不中断、无错误、无病毒、满足您的特定需求或达到特定结果。</span></div>
+      <div class="clause"><span class="no">9.2</span><span>因下列原因导致服务中断、数据丢失或其他损失的，我们将在法律允许的范围内不承担责任：不可抗力、网络故障、电力或系统故障、第三方服务或模型服务商调整、您的设备或系统设置、您误操作或违反本协议、第三方原因等。</span></div>
+      <div class="clause"><span class="no">9.3</span><span>在法律允许的范围内，我们不对任何间接损失、附带损失、特殊损失、惩罚性赔偿，以及利润、数据、商誉或业务机会的损失承担责任。</span></div>
+      <div class="clause"><span class="no">9.4</span><span>本条不排除或限制依照法律规定不得排除或限制的责任，包括因故意或重大过失造成的人身损害或财产损失责任。</span></div>
+    </section>
+
+    <section id="s10">
+      <h2><span class="num">10</span>服务变更、中断与终止</h2>
+      <div class="clause"><span class="no">10.1</span><span>您可以随时停止使用本服务，并通过卸载应用终止本协议。</span></div>
+      <div class="clause"><span class="no">10.2</span><span>我们可能出于合规、安全、维护、不可抗力或其他正当理由，暂停或终止本服务的全部或部分功能。开源许可不因本协议终止而失效。</span></div>
+      <div class="clause"><span class="no">10.3</span><span>本协议终止后，第 6、8、9、12 条及其他依其性质应当继续有效的条款继续有效。</span></div>
+    </section>
+
+    <section id="s11">
+      <h2><span class="num">11</span>协议的修改</h2>
+      <div class="clause"><span class="no">11.1</span><span>我们可能适时对本协议进行修订，修订后的协议将在官网或应用内公布。涉及重大权利义务变更的，我们将以显著方式提示您。</span></div>
+      <div class="clause"><span class="no">11.2</span><span>修订生效后，您继续使用本服务即视为接受修订后的协议；若您不同意，可停止使用并卸载应用。</span></div>
+    </section>
+
+    <section id="s12">
+      <h2><span class="num">12</span>法律适用与争议解决</h2>
+      <div class="clause"><span class="no">12.1</span><span>本协议的订立、履行、解释及争议解决均适用中华人民共和国法律（为本协议之目的，不包括冲突法规范及中国香港特别行政区、中国澳门特别行政区、中国台湾地区法律）。</span></div>
+      <div class="clause"><span class="no">12.2</span><span>因本协议或本服务产生的争议，双方应首先友好协商解决；协商不成的，任何一方可向有管辖权的人民法院提起诉讼。</span></div>
+    </section>
+
+    <section id="s13">
+      <h2><span class="num">13</span>其他</h2>
+      <div class="clause"><span class="no">13.1</span><span>本协议任何条款被认定为无效或不可执行的，不影响其余条款的效力。</span></div>
+      <div class="clause"><span class="no">13.2</span><span>本协议标题仅为方便阅读而设，不影响条款的含义与解释。</span></div>
+      <div class="clause"><span class="no">13.3</span><span>如您对本协议有任何疑问、意见或建议，可通过以下方式联系我们：</span></div>
+      <div class="kv">
+        <p><strong>联系邮箱：</strong><a href="mailto:contact@shuwei.ai">contact@shuwei.ai</a></p>
+        <p><strong>项目仓库：</strong><a href="https://github.com/shuwei-ai/swai" target="_blank" rel="noopener noreferrer">github.com/shuwei-ai/swai</a></p>
+        <p><strong>产品官网：</strong><a href="https://shuwei-ai.github.io/swai/" target="_blank" rel="noopener noreferrer">shuwei-ai.github.io/swai</a></p>
+        <p>我们将在收到您的请求并验证身份后 15 个工作日内回复。</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>Swai 用户协议 · 更新日期：2026年12月28日 · 生效日期：2026年12月28日</p>
+      <p>本协议以简体中文撰写，其他语言译本（如有）仅供参考，如与简体中文版本不一致，以简体中文版本为准。</p>
+      <div class="footer-links">
+        <a href="./index.html">Swai 官网</a>
+        <a href="https://agreement-drcn.hispace.dbankcloud.cn/index.html?lang=zh&amp;agreementId=2115524923379212736" target="_blank" rel="noopener noreferrer">Swai 隐私政策</a>
+        <a href="https://github.com/shuwei-ai/swai" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
