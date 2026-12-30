@@ -9,6 +9,7 @@
 import hilog from '@ohos.hilog';
 import promptAction from '@ohos.promptAction';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { buildFullScreenPageTransition } from '../common/PageTransitions';
 import { common } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { picker } from '@kit.CoreFileKit';
@@ -753,7 +754,10 @@ export struct SettingsPage {
                     .fontSize(13)
                     .fontColor($r('sys.color.font_secondary'))
                   SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-                    .fontSize(11)
+                    .fontSize(12)
+                    .width(14)
+                    .height(14)
+                    .constraintSize({ minWidth: 12, minHeight: 12 })
                     .fontColor([$r('sys.color.icon_tertiary')])
                 }
                 .alignItems(VerticalAlign.Center)
@@ -846,7 +850,10 @@ export struct SettingsPage {
                       .fontSize(13)
                       .fontColor($r('sys.color.font_secondary'))
                     SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-                      .fontSize(11)
+                      .fontSize(12)
+                      .width(14)
+                      .height(14)
+                      .constraintSize({ minWidth: 12, minHeight: 12 })
                       .fontColor([$r('sys.color.icon_tertiary')])
                   }
                   .alignItems(VerticalAlign.Center)
@@ -955,7 +962,10 @@ export struct SettingsPage {
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                     .constraintSize({ maxWidth: 130 })
                   SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-                    .fontSize(11)
+                    .fontSize(12)
+                    .width(14)
+                    .height(14)
+                    .constraintSize({ minWidth: 12, minHeight: 12 })
                     .fontColor([$r('sys.color.icon_tertiary')])
                 }
                 .alignItems(VerticalAlign.Center)
@@ -1065,7 +1075,7 @@ export struct SettingsPage {
       .width('100%')
       .height('100%')
       .backgroundColor($r('sys.color.background_secondary'))
-      .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseInOut }))
+      .transition(buildFullScreenPageTransition())
     }
   }
 }

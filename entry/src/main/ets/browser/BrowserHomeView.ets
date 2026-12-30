@@ -133,6 +133,7 @@ export struct BrowserHomeView {
                 Button({ type: ButtonType.Normal }) {
                   SymbolGlyph($r('sys.symbol.xmark'))
                     .fontSize(12)
+                    .constraintSize({ minWidth: 12, minHeight: 12 })
                     .fontColor([$r('sys.color.icon_tertiary')])
                 }
                 .width(26)
@@ -194,7 +195,8 @@ export struct BrowserHomeView {
                     if (this.isOrganizing) {
                       Button({ type: ButtonType.Circle }) {
                         SymbolGlyph($r('sys.symbol.xmark'))
-                          .fontSize(10)
+                          .fontSize(12)
+                          .constraintSize({ minWidth: 12, minHeight: 12 })
                           .fontColor(['#ffffff'])
                       }
                       .width(18)

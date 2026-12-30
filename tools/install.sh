@@ -64,10 +64,6 @@ echo "==> installing on $TARGET"
 echo "==> granting permissions"
 TOKEN_ID=$("$HDC" -t "$TARGET" shell "bm dump -n com.shuwei.shellbridge" | awk -F: '/"accessTokenId"/ {gsub(/[^0-9]/, "", $2); print $2; exit}')
 if [ -n "$TOKEN_ID" ]; then
-    echo "==> granting ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY (token: $TOKEN_ID)"
-    "$HDC" -t "$TARGET" shell "atm perm -g -i $TOKEN_ID -p ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY" || true
-    echo "==> granting ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY (token: $TOKEN_ID)"
-    "$HDC" -t "$TARGET" shell "atm perm -g -i $TOKEN_ID -p ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY" || true
     echo "==> granting background keep-alive location permissions (token: $TOKEN_ID)"
     "$HDC" -t "$TARGET" shell "atm perm -g -i $TOKEN_ID -p ohos.permission.APPROXIMATELY_LOCATION" || true
     "$HDC" -t "$TARGET" shell "atm perm -g -i $TOKEN_ID -p ohos.permission.LOCATION" || true

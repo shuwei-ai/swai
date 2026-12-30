@@ -107,6 +107,7 @@ export struct UpdateSheetContent {
                       .fontColor($r('sys.color.icon_emphasize'))
                     SymbolGlyph($r('sys.symbol.arrow_up_right'))
                       .fontSize(12)
+                      .constraintSize({ minWidth: 12, minHeight: 12 })
                       .fontColor([$r('sys.color.icon_emphasize')])
                   }
                   .padding({ left: 8, right: 8, top: 4, bottom: 4 })

@@ -166,9 +166,11 @@ export struct SplashVideoOverlay {
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
               .fontColor(this.isLightTheme() ? '#0f172a' : '#f8fafc')
-            Text(this.previewMode ? '· 启动动画预览' : '· DeepSeek Harness')
-              .fontSize(13)
-              .fontColor(this.isLightTheme() ? '#99334155' : '#b3cbd5e1')
+            if (this.previewMode) {
+              Text('· 启动动画预览')
+                .fontSize(13)
+                .fontColor(this.isLightTheme() ? '#99334155' : '#b3cbd5e1')
+            }
           }
           .layoutWeight(1)
 

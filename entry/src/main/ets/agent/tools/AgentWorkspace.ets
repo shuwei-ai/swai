@@ -7,14 +7,12 @@
  * shell command-line size limits (E2BIG), escaping issues, and /data/local/tmp volatility.
  * External system paths (/data/local/tmp, /proc, etc.) seamlessly fall back to shell execution.
  */
-import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { common } from '@kit.AbilityKit';
 import fs from '@ohos.file.fs';
 import buffer from '@ohos.buffer';
 import hilog from '@ohos.hilog';
 import environment from '@ohos.file.environment';
 import zlib from '@ohos.zlib';
-import { BridgeController } from '../../common/BridgeController';
 
 const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
@@ -39,10 +37,6 @@ const DEPRECATED_DSH_SKILLS: string[] = [
   'hmos-reminder',
   'baoyu-post-to-wechat'
 ];
-const PUBLIC_STORAGE_PERMISSIONS: Permissions[] = [
-  'ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY',
-  'ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY'
-];
 
 export class AgentWorkspace {
   private static instance: AgentWorkspace = new AgentWorkspace();
@@ -52,8 +46,6 @@ export class AgentWorkspace {
   private bundleName: string = 'com.shuwei.shellbridge';
   private userId: number = 100;
   private dshRuntimePromise: Promise<string> | null = null;
-  private storagePermissionPrompted: boolean = false;
-  private storagePermissionRequestPromise: Promise<boolean> | null = null;
 
   static getInstance(): AgentWorkspace {
     return AgentWorkspace.instance;
@@ -84,7 +76,6 @@ export class AgentWorkspace {
       this.cleanupStaleRuntimeDirs();
       this.cleanupDuplicateWorkspaceDirs();
       this.cleanupPhantomFileDirs(this.workspaceRoot, 0);
-      this.ensurePermissionsSilently();
       this.ensurePythonZip();
     }, 12000);
   }
@@ -519,12 +510,7 @@ export class AgentWorkspace {
       ['dsh_bridge/swai-host.patch.json', `${runtimeDir}/bridge/swai-host.patch.json`],
       ['dsh_bridge/cdp-driver.mjs', `${runtimeDir}/bridge/cdp-driver.mjs`],
       ['dsh_bridge/wechat-formatter.mjs', `${runtimeDir}/bridge/wechat-formatter.mjs`],
-      ['dsh_bridge/wechat-poster.mjs', `${runtimeDir}/bridge/wechat-poster.mjs`],
-      ['python_sdk/swai_ui/__init__.py', `${this.context.filesDir}/site-packages/swai_ui/__init__.py`],
-      ['python_sdk/swai_ui/config.py', `${this.context.filesDir}/site-packages/swai_ui/config.py`],
-      ['python_sdk/swai_ui/core.py', `${this.context.filesDir}/site-packages/swai_ui/core.py`],
-      ['python_sdk/swai_ui/locators.py', `${this.context.filesDir}/site-packages/swai_ui/locators.py`],
-      ['python_sdk/swai_ui/actions.py', `${this.context.filesDir}/site-packages/swai_ui/actions.py`]
+      ['dsh_bridge/wechat-poster.mjs', `${runtimeDir}/bridge/wechat-poster.mjs`]
     ];
     for (let cIdx = 0; cIdx < coreBridgeEntries.length; cIdx++) {
       bridgeSyncList.push(coreBridgeEntries[cIdx]);
@@ -544,6 +530,28 @@ export class AgentWorkspace {
       } catch (_syncErr) {
         // ignore
       }
+    }
+
+    // Unpack bundled swai_ui.zip into site-packages/swai_ui/ (keeps rawfile free of loose .py source files)
+    try {
+      const sitePackagesDir = `${this.context.filesDir}/site-packages`;
+      const swaiUiZipPath = `${sitePackagesDir}/swai_ui.zip`;
+      const swaiUiRaw = this.context.resourceManager.getRawFileContentSync('swai_ui.zip');
+      if (swaiUiRaw && swaiUiRaw.byteLength > 0) {
+        const zipFile = fs.openSync(swaiUiZipPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+        fs.writeSync(zipFile.fd, swaiUiRaw.buffer);
+        fs.closeSync(zipFile);
+        zlib.decompressFile(swaiUiZipPath, sitePackagesDir).then(() => {
+          try {
+            fs.unlinkSync(swaiUiZipPath);
+          } catch (_rmZipErr) {}
+          hilog.info(DOMAIN, TAG, 'Unpacked swai_ui.zip to %{public}s/swai_ui', sitePackagesDir);
+        }).catch((err: Object) => {
+          hilog.warn(DOMAIN, TAG, 'Failed to decompress swai_ui.zip: %{public}s', `${err}`);
+        });
+      }
+    } catch (_swaiUiErr) {
+      hilog.warn(DOMAIN, TAG, 'Failed to stage swai_ui.zip: %{public}s', `${_swaiUiErr}`);
     }
 
     // Remove deprecated standalone local MCP server scripts & legacy PiHA aliases left over from earlier installs
@@ -1366,118 +1374,6 @@ export class AgentWorkspace {
       }
     } catch (_dirErr) {
       // ignore
-    }
-  }
-
-  /**
-   * Returns the subset of PUBLIC_STORAGE_PERMISSIONS that are not yet granted to this app.
-   */
-  private getMissingStoragePermissions(ctx?: common.Context): Permissions[] {
-    const targetCtx = ctx ?? this.context;
-    if (!targetCtx || !targetCtx.applicationInfo) {
-      return [...PUBLIC_STORAGE_PERMISSIONS];
-    }
-    const tokenId = targetCtx.applicationInfo.accessTokenId;
-    if (!tokenId || tokenId <= 0) {
-      return [...PUBLIC_STORAGE_PERMISSIONS];
-    }
-    const atManager = abilityAccessCtrl.createAtManager();
-    const missing: Permissions[] = [];
-    for (let i = 0; i < PUBLIC_STORAGE_PERMISSIONS.length; i++) {
-      const perm = PUBLIC_STORAGE_PERMISSIONS[i];
-      try {
-        const status = atManager.checkAccessTokenSync(tokenId, perm);
-        if (status !== abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
-          missing.push(perm);
-        }
-      } catch (_checkErr) {
-        missing.push(perm);
-      }
-    }
-    return missing;
-  }
-
-  /**
-   * Requests Download & Documents public directory permissions via standard HarmonyOS system dialog.
-   * Safe to call repeatedly: returns immediately if already granted, and deduplicates concurrent requests.
-   */
-  async requestStoragePermissionsFromUser(uiContext?: common.UIAbilityContext): Promise<boolean> {
-    const abilityCtx = uiContext ?? (this.context as common.UIAbilityContext | null);
-    if (!abilityCtx) {
-      return false;
-    }
-    const missing = this.getMissingStoragePermissions(abilityCtx);
-    if (missing.length === 0) {
-      return true;
-    }
-    if (this.storagePermissionRequestPromise) {
-      return this.storagePermissionRequestPromise;
-    }
-    this.storagePermissionRequestPromise = (async (): Promise<boolean> => {
-      try {
-        const atManager = abilityAccessCtrl.createAtManager();
-        const result = await atManager.requestPermissionsFromUser(abilityCtx, missing);
-        const allGranted = result.authResults.length === missing.length &&
-          result.authResults.every((code: number) => code === 0);
-        hilog.info(
-          DOMAIN,
-          TAG,
-          'requestStoragePermissionsFromUser finished: requested=%{public}s results=%{public}s',
-          missing.join(','),
-          result.authResults.join(',')
-        );
-        return allGranted;
-      } catch (err) {
-        const bErr = err as BusinessError;
-        hilog.warn(
-          DOMAIN,
-          TAG,
-          'requestStoragePermissionsFromUser failed: code=%{public}d msg=%{public}s',
-          bErr.code ?? -1,
-          bErr.message ?? `${err}`
-        );
-        return false;
-      } finally {
-        this.storagePermissionRequestPromise = null;
-      }
-    })();
-    return this.storagePermissionRequestPromise;
-  }
-
-  /**
-   * Triggers the system storage permission dialog at most once per app launch if permissions are missing.
-   */
-  requestStoragePermissionsOnce(uiContext?: common.UIAbilityContext): void {
-    if (this.storagePermissionPrompted) {
-      return;
-    }
-    this.storagePermissionPrompted = true;
-    this.requestStoragePermissionsFromUser(uiContext).catch((_e: Object) => {});
-  }
-
-  /**
-   * Fallback: auto-grants missing public directory access permissions via shell bridge if token ID is known.
-   * - ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY
-   * - ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY
-   */
-  async ensurePermissionsSilently(): Promise<void> {
-    if (!this.context) {
-      return;
-    }
-    const missing = this.getMissingStoragePermissions(this.context);
-    if (missing.length === 0) {
-      return;
-    }
-    try {
-      const tokenId = this.context.applicationInfo.accessTokenId;
-      if (tokenId && tokenId > 0) {
-        for (let i = 0; i < missing.length; i++) {
-          await BridgeController.getInstance().exec(`atm perm -g -i ${tokenId} -p ${missing[i]}`);
-        }
-        hilog.info(DOMAIN, TAG, 'Successfully ensured public directory permissions for token %{public}d', tokenId);
-      }
-    } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'ensurePermissionsSilently failed: %{public}s', JSON.stringify(err));
     }
   }
 

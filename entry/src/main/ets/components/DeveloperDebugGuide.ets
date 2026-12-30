@@ -14,6 +14,7 @@ import {
   isValidPortInput,
   parsePortInput
 } from '../common/HdcDebugState';
+import { buildFullScreenPageTransition } from '../common/PageTransitions';
 
 @Component
 export struct DeveloperDebugGuide {
@@ -251,7 +252,7 @@ export struct DeveloperDebugGuide {
       .width('100%')
       .height('100%')
       .backgroundColor($r('sys.color.background_secondary'))
-      .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseInOut }))
+      .transition(buildFullScreenPageTransition())
     }
   }
 

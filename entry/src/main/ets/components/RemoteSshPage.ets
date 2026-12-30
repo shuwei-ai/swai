@@ -15,6 +15,7 @@ import {
 } from '../agent/AgentConfigStore';
 import { RemoteBashTool } from '../agent/tools/RemoteBashTool';
 import { UsbAdbBootstrapper } from '../common/UsbAdbBootstrapper';
+import { buildFullScreenPageTransition } from '../common/PageTransitions';
 import {
   AdbDeviceConfig,
   RemoteDeviceKind,
@@ -1741,7 +1742,7 @@ export struct RemoteSshPage {
       .width('100%')
       .height('100%')
       .backgroundColor($r('sys.color.background_secondary'))
-      .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseInOut }))
+      .transition(buildFullScreenPageTransition())
     }
   }
 }

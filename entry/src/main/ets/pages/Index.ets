@@ -15,6 +15,10 @@ import webview from '@ohos.web.webview';
 
 import { BridgeController } from '../common/BridgeController';
 import {
+  buildFullScreenPageTransition,
+  FULLSCREEN_TRANSITION_EXIT_MS
+} from '../common/PageTransitions';
+import {
   getDebugPhaseSummary,
   HdcDebugPhase,
   HdcDebugSnapshot,
@@ -190,7 +194,7 @@ struct Index {
   @State private dshUrl: string = '';
   @State private isDshReady: boolean = false;
   @State private isDshLoading: boolean = true;
-  @State private dshLoadingStatusText: string = 'DeepSeek Harness 正在启动...';
+  @State private dshLoadingStatusText: string = '正在启动...';
   @State private dshLoadingDetailText: string = 'Node.js 运行时与手机宿主环境正在初始化...';
   @State private instantDraftText: string = '';
   private isAutoLoadingDsh: boolean = false;
@@ -428,7 +432,7 @@ struct Index {
     this.isDshReady = false;
     this.lastLoadedDshUrl = '';
     this.dshLoadingStatusText = '正在恢复界面...';
-    this.dshLoadingDetailText = '正在重新连接 DeepSeek Harness 服务';
+    this.dshLoadingDetailText = '正在重新连接服务';
 
     const freshUrl = DshAgentManager.getInstance().getAuthenticatedUrl();
     const targetUrl = freshUrl && freshUrl.length > 0 ? freshUrl : this.dshUrl;
@@ -623,6 +627,13 @@ struct Index {
         }
         window.__swaiHeaderSettingsMounted = true;
         window.__swaiHasUpdateBadge = SHOW_BADGE_INIT;
+
+        if (!document.getElementById('swai-hide-hero-headline')) {
+          var heroStyle = document.createElement('style');
+          heroStyle.id = 'swai-hide-hero-headline';
+          heroStyle.textContent = '[class*="_headline"]:has([class*="_fishHitbox"]), .pXSMma_headline { display: none !important; }';
+          (document.head || document.documentElement).appendChild(heroStyle);
+        }
 
         var BTN_ATTR = 'data-swai-settings-btn';
         var DOT_ATTR = 'data-swai-update-dot';
@@ -1076,9 +1087,6 @@ struct Index {
   }
 
   onPageShow(): void {
-    if (this.context !== undefined) {
-      AgentWorkspace.getInstance().requestStoragePermissionsOnce(this.context);
-    }
     this.triggerForegroundRecheckIfNeeded();
     if (this.dshRenderNeedsRecover) {
       this.ensureDshWebviewHealthy('page_show');
@@ -1240,7 +1248,7 @@ struct Index {
         this.isAutoLoadingDsh = false;
         return;
       } else {
-        this.dshLoadingStatusText = 'DeepSeek Harness 正在启动...';
+        this.dshLoadingStatusText = '正在启动...';
         this.dshLoadingDetailText = 'Node.js 运行时与手机宿主环境正在初始化...';
       }
 
@@ -1368,11 +1376,6 @@ struct Index {
   private async onShellConnectedSideEffects(): Promise<void> {
     if (this.context === undefined) {
       return;
-    }
-    try {
-      AgentWorkspace.getInstance().ensurePermissionsSilently();
-    } catch (_e) {
-      // ignore
     }
     this.loadGrants();
   }
@@ -2234,7 +2237,7 @@ struct Index {
                   this.reloadDsh();
                 }
               })
-                .transition(TransitionEffect.OPACITY.animation({ duration: 280, curve: Curve.EaseOut }))
+                .transition(TransitionEffect.OPACITY.animation({ duration: FULLSCREEN_TRANSITION_EXIT_MS, curve: Curve.EaseOut }))
             } else {
               // Lightweight fallback shell when splash video is skipped or disabled while DSH is still booting
               Column() {
@@ -2242,7 +2245,7 @@ struct Index {
                   Row({ space: 8 }) {
                     Circle({ width: 9, height: 9 })
                       .fill(this.dshEnginePort > 0 ? '#10b981' : '#0284c7')
-                    Text('Swai · DeepSeek Harness')
+                    Text('Swai')
                       .fontSize(16)
                       .fontWeight(FontWeight.Bold)
                       .fontColor('#0f172a')
@@ -2334,7 +2337,7 @@ struct Index {
               .width('100%')
               .height('100%')
               .backgroundColor('#f8fafc')
-              .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut }))
+              .transition(TransitionEffect.OPACITY.animation({ duration: FULLSCREEN_TRANSITION_EXIT_MS, curve: Curve.EaseOut }))
             }
           }
         }
@@ -2355,6 +2358,7 @@ struct Index {
         })
         .width('100%')
         .height('100%')
+        .transition(buildFullScreenPageTransition())
       }
 
       // 2. Autonomous Draggable Floating Pip / DSH Right Browser Drawer
@@ -2571,7 +2575,7 @@ struct Index {
           }
         })
           .zIndex(980)
-          .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut }))
+          .transition(TransitionEffect.OPACITY.animation({ duration: FULLSCREEN_TRANSITION_EXIT_MS, curve: Curve.EaseOut }))
       }
 
     }

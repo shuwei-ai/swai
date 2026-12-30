@@ -404,6 +404,8 @@ bool DshHost::Start(const DshHostOptions& options, std::string& errOut) {
                     "- id: session-turn-outline\n"
                     "  disabled: true\n"
                     "- id: ui-session-panel\n"
+                    "  disabled: true\n"
+                    "- id: ui-brand-official\n"
                     "  disabled: true\n",
                     tools_mjs.c_str(),
                     options.workspace_root.c_str());

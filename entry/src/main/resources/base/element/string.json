@@ -41,18 +41,6 @@
       "value": "用于在后台保持智能体通道可用"
     },
     {
-      "name": "permission_download_desc",
-      "value": "用于将智能体生成的文件保存至系统公共下载目录"
-    },
-    {
-      "name": "permission_documents_desc",
-      "value": "用于将智能体生成的文件保存至系统公共文档目录"
-    },
-    {
-      "name": "permission_float_window_desc",
-      "value": "用于在跨应用自动化执行时展示智能体状态与实时思考悬浮窗"
-    },
-    {
       "name": "permission_location_desc",
       "value": "用于在后台保持智能体长时任务持续运行，避免切换应用时被系统冻结"
     },

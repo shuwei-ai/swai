@@ -234,7 +234,8 @@ export struct BrowserFloatingPip {
 
               Button({ type: ButtonType.Normal }) {
                 SymbolGlyph($r('sys.symbol.arrow_up_left_and_arrow_down_right'))
-                  .fontSize(11)
+                  .fontSize(12)
+                  .constraintSize({ minWidth: 12, minHeight: 12 })
                   .fontColor([$r('sys.color.icon_secondary')])
               }
               .width(22)
@@ -248,7 +249,8 @@ export struct BrowserFloatingPip {
 
               Button({ type: ButtonType.Normal }) {
                 SymbolGlyph($r('sys.symbol.xmark'))
-                  .fontSize(11)
+                  .fontSize(12)
+                  .constraintSize({ minWidth: 12, minHeight: 12 })
                   .fontColor([$r('sys.color.icon_secondary')])
               }
               .width(22)
@@ -394,7 +396,8 @@ export struct BrowserFloatingPip {
             if (this.pipMode === PipMode.MINI) {
               Row({ space: 4 }) {
                 SymbolGlyph($r('sys.symbol.arrow_up_left_and_arrow_down_right'))
-                  .fontSize(10)
+                  .fontSize(12)
+                  .constraintSize({ minWidth: 12, minHeight: 12 })
                   .fontColor(['#ffffff'])
                 Text('展开浏览')
                   .fontSize(10)

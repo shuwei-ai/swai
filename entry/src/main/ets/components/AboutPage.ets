@@ -10,6 +10,7 @@ import hilog from '@ohos.hilog';
 import pasteboard from '@ohos.pasteboard';
 import { common, Want } from '@kit.AbilityKit';
 import { LengthMetrics, SymbolGlyphModifier } from '@kit.ArkUI';
+import { buildFullScreenPageTransition } from '../common/PageTransitions';
 import {
   AppReleaseInfo,
   AppUpdateManager,
@@ -710,6 +711,7 @@ export struct AboutPage {
                       .fontColor($r('sys.color.icon_emphasize'))
                     SymbolGlyph($r('sys.symbol.arrow_up_right'))
                       .fontSize(12)
+                      .constraintSize({ minWidth: 12, minHeight: 12 })
                       .fontColor([$r('sys.color.icon_emphasize')])
                   }
                   .padding({ left: 10, right: 10, top: 5, bottom: 5 })
@@ -823,7 +825,7 @@ export struct AboutPage {
           this.showUpdateSheet = false;
         }
       })
-      .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseInOut }))
+      .transition(buildFullScreenPageTransition())
     }
   }
 }

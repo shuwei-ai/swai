@@ -328,7 +328,8 @@ export struct BrowserView {
             if (this.isAddressFocused && this.urlInput.length > 0) {
               Button({ type: ButtonType.Normal }) {
                 SymbolGlyph($r('sys.symbol.xmark'))
-                  .fontSize(11)
+                  .fontSize(12)
+                  .constraintSize({ minWidth: 12, minHeight: 12 })
                   .fontColor([$r('sys.color.icon_tertiary')])
               }
               .width(22)

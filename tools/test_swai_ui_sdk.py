@@ -14,7 +14,7 @@ from contextlib import redirect_stdout
 from typing import Any, Dict, List, Tuple
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SDK_ROOT = os.path.join(REPO_ROOT, "entry/src/main/resources/rawfile/python_sdk")
+SDK_ROOT = os.path.join(REPO_ROOT, "tools/python_sdk")
 sys.path.insert(0, SDK_ROOT)
 
 import swai_ui as ui  # noqa: E402
