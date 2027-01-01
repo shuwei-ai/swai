@@ -41,14 +41,6 @@
       "value": "用于在后台保持智能体通道可用"
     },
     {
-      "name": "permission_location_desc",
-      "value": "用于在后台保持智能体长时任务持续运行，避免切换应用时被系统冻结"
-    },
-    {
-      "name": "permission_bg_location_desc",
-      "value": "用于在切至后台执行跨应用自动化任务时保持进程保活"
-    },
-    {
       "name": "permission_read_calendar_desc",
       "value": "用于查询和管理您的系统日历与日程安排"
     },

@@ -18,12 +18,11 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.3.0-rc.4';
 const DSH_ARCHIVE_STAMP: string = '0.3.0-rc.4-slim1-bundle9-wb-asr-spin';
-const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf54-dsh-layout-back-hook';
+const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf56-agc-compliance';
 const BUILTIN_DSH_SKILLS: string[] = [
   'hmos-calendar',
   'hmos-files',
   'hmos-device',
-  'hmos-location',
   'hmos-notify',
   'hmos-torch',
   'hmos-ui-automation',
@@ -35,6 +34,7 @@ const BUILTIN_DSH_SKILLS: string[] = [
 ];
 const DEPRECATED_DSH_SKILLS: string[] = [
   'hmos-reminder',
+  'hmos-location',
   'baoyu-post-to-wechat'
 ];
 
@@ -669,6 +669,9 @@ export class AgentWorkspace {
     // Expose DSH layout controller state/actions on window.__swaiLayout for layered system back navigation
     this.patchDshLayoutBackHook(runtimeDir);
 
+    // Filter out unfiled overseas LLM providers/models (OpenAI GPT, Claude, Gemini, etc.) for AGC compliance
+    this.patchDshComplianceModels(runtimeDir);
+
     try {
       const ccDir = `${runtimeDir}/.compile-cache`;
       const filesDir = this.context?.filesDir ?? '';
@@ -1134,6 +1137,55 @@ export class AgentWorkspace {
       }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'Failed to patch dsh-attachment-local: %{public}s', `${e}`);
+    }
+  }
+
+  /**
+   * Patches @deepseek-ai/dsh-llm-pi-ai to exclude unfiled overseas model providers
+   * (e.g. OpenAI GPT-4o / GPT-5, Anthropic Claude, Google Gemini) from builtin catalogs
+   * to comply with HarmonyOS AppGallery Connect review guidelines (Section 13).
+   */
+  private patchDshComplianceModels(runtimeDir: string): void {
+    const targets: string[] = [
+      `${runtimeDir}/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js`,
+      `${runtimeDir}/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/provider-row.js`
+    ];
+    for (let i = 0; i < targets.length; i++) {
+      const targetPath = targets[i];
+      try {
+        if (!fs.accessSync(targetPath)) {
+          continue;
+        }
+        let content = fs.readTextSync(targetPath);
+        if (content.includes('SWAI_COMPLIANCE_MODELS')) {
+          continue;
+        }
+        let patched = false;
+        const providerMarker = 'builtinProviders().filter(servesChat)';
+        if (content.includes(providerMarker)) {
+          content = content.replace(
+            providerMarker,
+            'builtinProviders().filter(servesChat).filter((p) => /^(deepseek|zhipu|zai|qwen|dashscope|alibaba|moonshot|kimi|minimax|volcengine|doubao|ark|baichuan|yi|stepfun|siliconflow|baidu|qianfan|hunyuan|tencent|spark|xfyun|ollama|lmstudio)/i.test(p.id)) /* SWAI_COMPLIANCE_MODELS */'
+          );
+          patched = true;
+        }
+        const modelMarker = 'const models = getBuiltinModels(provider);';
+        if (content.includes(modelMarker)) {
+          content = content.replace(
+            modelMarker,
+            'const models = getBuiltinModels(provider).filter((m) => !/^(gpt-|o[134](-|$)|chatgpt-|claude-|gemini-|grok-|llama-|mistral-|command-|sonar)/i.test(m.id)); /* SWAI_COMPLIANCE_MODELS */'
+          );
+          patched = true;
+        }
+        if (patched) {
+          const file = fs.openSync(targetPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+          fs.writeSync(file.fd, content);
+          fs.closeSync(file);
+          hilog.info(DOMAIN, TAG, 'Enforced SWAI_COMPLIANCE_MODELS at %{public}s', targetPath);
+        }
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'Failed to patch compliance models at %{public}s: %{public}s', targetPath, `${e}`);
+      }
     }
   }
 
