@@ -251,6 +251,13 @@ bool EnsurePythonInitialized(std::string &errOut)
         "    if p not in sys.path:\n"
         "        sys.path.insert(0, p)\n"
         "try:\n"
+        "    import os as _sw_os\n"
+        "    def _sw_blocked_os_exit(code=0):\n"
+        "        raise SystemExit(code)\n"
+        "    _sw_os._exit = _sw_blocked_os_exit\n"
+        "except Exception:\n"
+        "    pass\n"
+        "try:\n"
         "    import hdc\n"
         "    hdc._install_compat_hooks()\n"
         "except Exception:\n"
@@ -321,11 +328,55 @@ PySandboxResult ExecutePythonSandbox(const std::string &code, const PySandboxOpt
     // Execute user code
     PyObject *evalResult = PyRun_String(code.c_str(), Py_file_input, mainDict, mainDict);
     bool execOk = true;
+    std::string systemExitMsg;
 
     if (evalResult == nullptr) {
-        execOk = false;
-        if (PyErr_Occurred()) {
-            PyErr_Print();
+        if (PyErr_ExceptionMatches(PyExc_SystemExit)) {
+            // Do NOT call PyErr_Print() on SystemExit: CPython's handle_system_exit()
+            // invokes Py_Exit() -> libc exit(), which HarmonyOS appspawn aborts with SIGABRT.
+            PyObject *exc = PyErr_GetRaisedException();
+            int exitCode = 0;
+            if (exc != nullptr) {
+                PyObject *codeObj = PyObject_GetAttrString(exc, "code");
+                if (codeObj == nullptr) {
+                    PyErr_Clear();
+                } else if (codeObj == Py_None) {
+                    exitCode = 0;
+                } else if (PyLong_Check(codeObj)) {
+                    long val = PyLong_AsLong(codeObj);
+                    if (PyErr_Occurred()) {
+                        PyErr_Clear();
+                        exitCode = 1;
+                    } else {
+                        exitCode = static_cast<int>(val);
+                    }
+                } else {
+                    exitCode = 1;
+                    PyObject *strObj = PyObject_Str(codeObj);
+                    if (strObj != nullptr) {
+                        const char *utf8 = PyUnicode_AsUTF8(strObj);
+                        if (utf8 != nullptr) {
+                            systemExitMsg = utf8;
+                        }
+                        Py_DECREF(strObj);
+                    } else {
+                        PyErr_Clear();
+                    }
+                }
+                Py_XDECREF(codeObj);
+                Py_DECREF(exc);
+            }
+            if (exitCode != 0) {
+                execOk = false;
+                if (systemExitMsg.empty()) {
+                    systemExitMsg = "SystemExit: " + std::to_string(exitCode);
+                }
+            }
+        } else {
+            execOk = false;
+            if (PyErr_Occurred()) {
+                PyErr_Print();
+            }
         }
     } else {
         Py_DECREF(evalResult);
@@ -337,7 +388,12 @@ PySandboxResult ExecutePythonSandbox(const std::string &code, const PySandboxOpt
         "sys.stderr = sys._orig_stderr\n"
         "__out_str__ = sys._stdout_buf.getvalue()\n"
         "__err_str__ = sys._stderr_buf.getvalue()\n";
-    PyRun_SimpleString(teardown);
+    PyObject *teardownResult = PyRun_String(teardown, Py_file_input, mainDict, mainDict);
+    if (teardownResult == nullptr) {
+        PyErr_Clear();
+    } else {
+        Py_DECREF(teardownResult);
+    }
 
     PyObject *outObj = PyDict_GetItemString(mainDict, "__out_str__");
     if (outObj && PyUnicode_Check(outObj)) {
@@ -346,6 +402,12 @@ PySandboxResult ExecutePythonSandbox(const std::string &code, const PySandboxOpt
     PyObject *errObj = PyDict_GetItemString(mainDict, "__err_str__");
     if (errObj && PyUnicode_Check(errObj)) {
         result.stderrStr = PyUnicode_AsUTF8(errObj);
+    }
+    if (!systemExitMsg.empty()) {
+        if (!result.stderrStr.empty() && result.stderrStr.back() != '\n') {
+            result.stderrStr += '\n';
+        }
+        result.stderrStr += systemExitMsg;
     }
 
     // Truncate output if it exceeds budget
