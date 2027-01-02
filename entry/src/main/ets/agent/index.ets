@@ -19,7 +19,6 @@ export * from './tools/CalendarTool';
 export * from './tools/PublicFileTool';
 export * from './tools/TorchTool';
 export * from './tools/DeviceTool';
-export * from './tools/LocationTool';
 export * from './tools/NotifyTool';
 export * from './ui/MarkdownView';
 export * from './dsh/DshAgentManager';

@@ -16,7 +16,6 @@ import { CalendarTool } from './CalendarTool';
 import { PublicFileTool } from './PublicFileTool';
 import { TorchTool } from './TorchTool';
 import { DeviceTool } from './DeviceTool';
-import { LocationTool } from './LocationTool';
 import { NotifyTool } from './NotifyTool';
 
 export class ToolRegistry {
@@ -31,7 +30,6 @@ export class ToolRegistry {
       PublicFileTool.getDefinition(),
       TorchTool.getDefinition(),
       DeviceTool.getDefinition(),
-      LocationTool.getDefinition(),
       NotifyTool.getDefinition()
     ];
   }
@@ -57,8 +55,6 @@ export class ToolRegistry {
         return await TorchTool.execute(id, args);
       case 'device':
         return await DeviceTool.execute(id, args);
-      case 'location':
-        return await LocationTool.execute(id, args);
       case 'notify':
         return await NotifyTool.execute(id, args);
       default:

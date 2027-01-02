@@ -1,14 +1,14 @@
 /*
- * BackgroundKeepAliveManager: Migrates ClashBox's HarmonyOS continuous background task strategies
- * (low-power simulated location, simulated download/dataTransfer live-view, tablet taskKeeping,
- * plus suspendDelay safety net) to prevent Swai & embedded DSH/Node from being frozen in background.
+ * BackgroundKeepAliveManager: HarmonyOS continuous background task strategies
+ * (dataTransfer live-view, tablet taskKeeping, plus suspendDelay safety net)
+ * to prevent Swai & embedded DSH/Node from being frozen in background without
+ * collecting any location data.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-import { abilityAccessCtrl, common, Permissions, WantAgent, wantAgent } from '@kit.AbilityKit';
+import { common, WantAgent, wantAgent } from '@kit.AbilityKit';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
-import { geoLocationManager } from '@kit.LocationKit';
 import { notificationManager } from '@kit.NotificationKit';
 import dataPreferences from '@ohos.data.preferences';
 import hilog from '@ohos.hilog';
@@ -18,16 +18,15 @@ const TAG: string = 'BackgroundKeepAlive';
 const PREF_STORE = 'swshell_keep_alive';
 const PREF_KEY_MODE = 'keep_alive_mode';
 
-export type KeepAliveMode = 'location' | 'dataTransfer' | 'taskKeeping' | 'off';
+export type KeepAliveMode = 'dataTransfer' | 'taskKeeping' | 'off';
 
 export class BackgroundKeepAliveManager {
   private static instance: BackgroundKeepAliveManager = new BackgroundKeepAliveManager();
 
   private context: common.UIAbilityContext | null = null;
-  private mode: KeepAliveMode = 'location';
+  private mode: KeepAliveMode = 'dataTransfer';
   private activeMode: KeepAliveMode | null = null;
   private notificationId: number | undefined = undefined;
-  private locationCallback: ((location: geoLocationManager.Location) => void) | undefined = undefined;
   private downloadHeartbeatTimer: number = -1;
   private downloadProgressTick: number = 0;
   private suspendDelayId: number = -1;
@@ -47,9 +46,14 @@ export class BackgroundKeepAliveManager {
     this.context = context;
     try {
       const store = await dataPreferences.getPreferences(context, { name: PREF_STORE });
-      const saved = (await store.get(PREF_KEY_MODE, 'location')) as string;
-      if (saved === 'location' || saved === 'dataTransfer' || saved === 'taskKeeping' || saved === 'off') {
+      const saved = (await store.get(PREF_KEY_MODE, 'dataTransfer')) as string;
+      if (saved === 'dataTransfer' || saved === 'taskKeeping' || saved === 'off') {
         this.mode = saved as KeepAliveMode;
+      } else {
+        // Migrate legacy 'location' or unknown preference to compliant 'dataTransfer' mode
+        this.mode = 'dataTransfer';
+        await store.put(PREF_KEY_MODE, 'dataTransfer');
+        await store.flush();
       }
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'Failed to read keep-alive mode preference: %{public}s', JSON.stringify(err));
@@ -111,20 +115,8 @@ export class BackgroundKeepAliveManager {
       if (ok) {
         return;
       }
-      // Phone devices do not support taskKeeping; fall back to location -> dataTransfer
-      const locOk = await this.startLocationMode(context);
-      if (!locOk) {
-        await this.startDataTransferMode(context);
-      }
-      return;
-    }
-
-    if (targetMode === 'location') {
-      const ok = await this.startLocationMode(context);
-      if (!ok) {
-        hilog.warn(DOMAIN, TAG, 'Location keep-alive unavailable, falling back to dataTransfer mode');
-        await this.startDataTransferMode(context);
-      }
+      // Phone devices do not support taskKeeping; fall back directly to dataTransfer
+      await this.startDataTransferMode(context);
       return;
     }
 
@@ -156,77 +148,6 @@ export class BackgroundKeepAliveManager {
       }
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'Notification enable check skipped/rejected: %{public}s', JSON.stringify(err));
-    }
-  }
-
-  private async requestLocationPermissions(context: common.UIAbilityContext): Promise<boolean> {
-    const atManager = abilityAccessCtrl.createAtManager();
-    const basePerms: Permissions[] = [
-      'ohos.permission.APPROXIMATELY_LOCATION',
-      'ohos.permission.LOCATION'
-    ];
-    try {
-      const result = await atManager.requestPermissionsFromUser(context, basePerms);
-      const granted = result.authResults.length > 0 && result.authResults.some(code => code === 0);
-      if (!granted) {
-        return false;
-      }
-      try {
-        await atManager.requestPermissionsFromUser(context, ['ohos.permission.LOCATION_IN_BACKGROUND']);
-      } catch (_bgErr) {
-        // Optional background location grant; location continuous task can still activate while active/granted
-      }
-      return true;
-    } catch (err) {
-      const bErr = err as BusinessError;
-      hilog.warn(DOMAIN, TAG, 'requestPermissionsFromUser failed: code=%{public}d msg=%{public}s', bErr.code ?? -1, bErr.message ?? '');
-      return false;
-    }
-  }
-
-  private async startLocationMode(context: common.UIAbilityContext): Promise<boolean> {
-    this.syncAppStorage('请求定位权限...');
-    await this.ensureNotificationEnabled(context);
-
-    const hasPerm = await this.requestLocationPermissions(context);
-    if (!hasPerm) {
-      hilog.warn(DOMAIN, TAG, 'Location permission denied by user');
-      this.syncAppStorage('定位权限未授');
-      return false;
-    }
-
-    try {
-      const wantAgentObj = await this.buildWantAgent(context);
-      const res = await backgroundTaskManager.startBackgroundRunning(context, ['location'], wantAgentObj);
-      this.notificationId = res.notificationId;
-
-      // Ultra-low-power periodic location listener keeps HarmonyOS location continuous-task watchdog satisfied
-      const request: geoLocationManager.LocationRequest = {
-        priority: geoLocationManager.LocationRequestPriority.LOW_POWER,
-        timeInterval: 7200,
-        distanceInterval: 10000,
-        maxAccuracy: 1000
-      };
-      this.locationCallback = (_location: geoLocationManager.Location) => {
-        // Intentionally lightweight no-op heartbeat
-      };
-      geoLocationManager.on('locationChange', request, this.locationCallback);
-
-      this.activeMode = 'location';
-      this.syncAppStorage('模拟定位保活中');
-      hilog.info(DOMAIN, TAG, 'Started location background keep-alive (notificationId=%{public}d)', res.notificationId);
-      return true;
-    } catch (err) {
-      const bErr = err as BusinessError;
-      hilog.error(DOMAIN, TAG, 'startLocationMode failed: code=%{public}d msg=%{public}s', bErr.code ?? -1, bErr.message ?? '');
-      try {
-        await backgroundTaskManager.stopBackgroundRunning(context);
-      } catch (_stopErr) {
-        // ignore
-      }
-      this.notificationId = undefined;
-      this.activeMode = null;
-      return false;
     }
   }
 
@@ -324,14 +245,6 @@ export class BackgroundKeepAliveManager {
     if (this.downloadHeartbeatTimer !== -1) {
       clearInterval(this.downloadHeartbeatTimer);
       this.downloadHeartbeatTimer = -1;
-    }
-    if (this.locationCallback) {
-      try {
-        geoLocationManager.off('locationChange', this.locationCallback);
-      } catch (_err) {
-        // ignore
-      }
-      this.locationCallback = undefined;
     }
     this.cancelTransientSuspendDelay();
 
