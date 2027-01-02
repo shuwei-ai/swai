@@ -617,6 +617,9 @@ struct Index {
           if (typeof window.__swaiEnsureSettingsBtn === 'function') {
             window.__swaiEnsureSettingsBtn();
           }
+          if (typeof window.__swaiEnsureBrandHero === 'function') {
+            window.__swaiEnsureBrandHero();
+          }
           if (typeof window.__swaiBindLayoutBack === 'function') {
             window.__swaiBindLayoutBack();
           }
@@ -631,9 +634,112 @@ struct Index {
         if (!document.getElementById('swai-hide-hero-headline')) {
           var heroStyle = document.createElement('style');
           heroStyle.id = 'swai-hide-hero-headline';
-          heroStyle.textContent = '[class*="_headline"]:has([class*="_fishHitbox"]), .pXSMma_headline { display: none !important; }';
+          heroStyle.textContent =
+            '[class*="_headline"]:has([class*="_fishHitbox"]), .pXSMma_headline { display: none !important; }' +
+            ' [data-swai-brand-hero="1"] {' +
+            '   display: flex; align-items: center; justify-content: center; gap: 11px;' +
+            '   margin: 0 auto 24px auto; padding: 0 16px; width: 100%; box-sizing: border-box;' +
+            '   pointer-events: none; user-select: none; -webkit-user-select: none;' +
+            ' }' +
+            ' [data-swai-brand-hero="1"] .swai-hero-icon {' +
+            '   width: 30px; height: 30px; flex-shrink: 0; display: block;' +
+            '   filter: drop-shadow(0 2px 6px rgba(99, 102, 241, 0.22));' +
+            ' }' +
+            ' [data-swai-brand-hero="1"] .swai-hero-text {' +
+            '   font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em;' +
+            '   color: var(--dsw-alias-label-primary, #111827); white-space: nowrap;' +
+            ' }' +
+            ' [class*="_logoRow"]:has([data-swai-sidebar-brand="1"]) {' +
+            '   display: flex !important; align-items: center !important; justify-content: space-between !important;' +
+            ' }' +
+            ' [data-swai-sidebar-brand="1"] {' +
+            '   display: inline-flex; align-items: center; gap: 8px; padding-left: 4px;' +
+            '   pointer-events: none; user-select: none; -webkit-user-select: none; flex-shrink: 0;' +
+            ' }' +
+            ' [data-swai-sidebar-brand="1"] .swai-sidebar-icon {' +
+            '   width: 22px; height: 22px; flex-shrink: 0; display: block;' +
+            '   filter: drop-shadow(0 1px 4px rgba(99, 102, 241, 0.22));' +
+            ' }' +
+            ' [data-swai-sidebar-brand="1"] .swai-sidebar-name {' +
+            '   font-size: 16px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em;' +
+            '   color: var(--dsw-alias-label-primary, #111827);' +
+            ' }';
           (document.head || document.documentElement).appendChild(heroStyle);
         }
+
+        var HERO_ATTR = 'data-swai-brand-hero';
+        var SWAI_HERO_SVG =
+          '<svg class="swai-hero-icon" width="30" height="30" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+          '<defs>' +
+          '<linearGradient id="swaiHeroGrad" x1="14" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">' +
+          '<stop offset="0%" stop-color="#0EA5E9"/>' +
+          '<stop offset="48%" stop-color="#6366F1"/>' +
+          '<stop offset="100%" stop-color="#E11D48"/>' +
+          '</linearGradient>' +
+          '<radialGradient id="swaiHeroGlow" cx="50%" cy="50%" r="50%">' +
+          '<stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>' +
+          '<stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>' +
+          '</radialGradient>' +
+          '</defs>' +
+          '<circle cx="32" cy="32" r="15" fill="url(#swaiHeroGlow)"/>' +
+          '<path d="M44.5 18.5C44.5 13.2 39.4 10 32.5 10C25.2 10 19.5 13.9 19.5 19.8C19.5 25.4 24.4 28.4 32 31.4C39.8 34.5 45 37.8 45 44.2C45 50.2 39.2 54 31.5 54C24.4 54 19.2 50.6 18.8 45.2" stroke="url(#swaiHeroGrad)" stroke-width="9.5" stroke-linecap="round"/>' +
+          '<path d="M42.2 17.6C40.6 14.3 36.8 12.6 32.2 12.6C26.7 12.6 22.4 15.2 22.2 19.4" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="2.1" stroke-linecap="round"/>' +
+          '<path d="M21.8 46.2C23.5 49.4 27.2 51.3 31.7 51.3C37.2 51.3 41.5 48.7 42.1 44.4" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="2.1" stroke-linecap="round"/>' +
+          '<path d="M32 23.2L34.1 29.9L40.8 32L34.1 34.1L32 40.8L29.9 34.1L23.2 32L29.9 29.9L32 23.2Z" fill="#FFFFFF"/>' +
+          '<circle cx="32" cy="32" r="1.8" fill="#2563EB"/>' +
+          '</svg>';
+
+        var SIDEBAR_BRAND_ATTR = 'data-swai-sidebar-brand';
+        var SWAI_SIDEBAR_SVG = SWAI_HERO_SVG
+          .replace('class="swai-hero-icon" width="30" height="30"', 'class="swai-sidebar-icon" width="22" height="22"')
+          .replace(/swaiHeroGrad/g, 'swaiSidebarGrad')
+          .replace(/swaiHeroGlow/g, 'swaiSidebarGlow');
+
+        function ensureBrandHero() {
+          var headlines = document.querySelectorAll('[class*="_headline"]');
+          var activeParents = [];
+          for (var i = 0; i < headlines.length; i++) {
+            var hl = headlines[i];
+            var isTarget = hl.classList.contains('pXSMma_headline') || !!hl.querySelector('[class*="_fishHitbox"]');
+            if (!isTarget) continue;
+            if (hl.closest('[inert]')) continue;
+            var parent = hl.parentElement;
+            if (!parent) continue;
+            activeParents.push(parent);
+            var existingHero = parent.querySelector(':scope > [' + HERO_ATTR + '="1"]');
+            if (!existingHero) {
+              var hero = document.createElement('div');
+              hero.setAttribute(HERO_ATTR, '1');
+              hero.innerHTML = SWAI_HERO_SVG + '<span class="swai-hero-text">说一声，Swai 来办</span>';
+              parent.insertBefore(hero, hl);
+            }
+          }
+          var allHeroes = document.querySelectorAll('[' + HERO_ATTR + '="1"]');
+          for (var j = 0; j < allHeroes.length; j++) {
+            var h = allHeroes[j];
+            if (activeParents.indexOf(h.parentElement) === -1 && h.parentElement) {
+              h.parentElement.removeChild(h);
+            }
+          }
+
+          // Expanded sidebar header brand (left side of logoRow)
+          var logoRows = document.querySelectorAll('[class*="_logoRow"]');
+          for (var r = 0; r < logoRows.length; r++) {
+            var row = logoRows[r];
+            if (row.closest('[inert]')) continue;
+            var existingBrand = row.querySelector(':scope > [' + SIDEBAR_BRAND_ATTR + '="1"]');
+            if (!existingBrand) {
+              var brand = document.createElement('div');
+              brand.setAttribute(SIDEBAR_BRAND_ATTR, '1');
+              brand.innerHTML = SWAI_SIDEBAR_SVG + '<span class="swai-sidebar-name">Swai</span>';
+              row.insertBefore(brand, row.firstChild);
+            } else if (row.firstElementChild !== existingBrand) {
+              row.insertBefore(existingBrand, row.firstChild);
+            }
+          }
+        }
+
+        window.__swaiEnsureBrandHero = ensureBrandHero;
 
         var BTN_ATTR = 'data-swai-settings-btn';
         var DOT_ATTR = 'data-swai-update-dot';
@@ -963,14 +1069,16 @@ struct Index {
           requestAnimationFrame(function() {
             rafScheduled = false;
             try { ensureSettingsBtn(); } catch (_e) {}
+            try { ensureBrandHero(); } catch (_e1) {}
             try { syncBackState(); } catch (_e2) {}
           });
         }
 
         window.__swaiBindLayoutBack();
         ensureSettingsBtn();
-        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 300);
-        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 1000);
+        ensureBrandHero();
+        setTimeout(function() { ensureSettingsBtn(); ensureBrandHero(); window.__swaiBindLayoutBack(); }, 300);
+        setTimeout(function() { ensureSettingsBtn(); ensureBrandHero(); window.__swaiBindLayoutBack(); }, 1000);
 
         if (typeof MutationObserver !== 'undefined' && document.body) {
           var obs = new MutationObserver(scheduleEnsure);
