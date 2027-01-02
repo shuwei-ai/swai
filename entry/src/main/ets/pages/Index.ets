@@ -617,9 +617,6 @@ struct Index {
           if (typeof window.__swaiEnsureSettingsBtn === 'function') {
             window.__swaiEnsureSettingsBtn();
           }
-          if (typeof window.__swaiEnsureBrandHero === 'function') {
-            window.__swaiEnsureBrandHero();
-          }
           if (typeof window.__swaiBindLayoutBack === 'function') {
             window.__swaiBindLayoutBack();
           }
@@ -634,112 +631,9 @@ struct Index {
         if (!document.getElementById('swai-hide-hero-headline')) {
           var heroStyle = document.createElement('style');
           heroStyle.id = 'swai-hide-hero-headline';
-          heroStyle.textContent =
-            '[class*="_headline"]:has([class*="_fishHitbox"]), .pXSMma_headline { display: none !important; }' +
-            ' [data-swai-brand-hero="1"] {' +
-            '   display: flex; align-items: center; justify-content: center; gap: 11px;' +
-            '   margin: 0 auto 24px auto; padding: 0 16px; width: 100%; box-sizing: border-box;' +
-            '   pointer-events: none; user-select: none; -webkit-user-select: none;' +
-            ' }' +
-            ' [data-swai-brand-hero="1"] .swai-hero-icon {' +
-            '   width: 30px; height: 30px; flex-shrink: 0; display: block;' +
-            '   filter: drop-shadow(0 2px 6px rgba(99, 102, 241, 0.22));' +
-            ' }' +
-            ' [data-swai-brand-hero="1"] .swai-hero-text {' +
-            '   font-size: 22px; font-weight: 600; line-height: 1.25; letter-spacing: -0.015em;' +
-            '   color: var(--dsw-alias-label-primary, #111827); white-space: nowrap;' +
-            ' }' +
-            ' [class*="_logoRow"]:has([data-swai-sidebar-brand="1"]) {' +
-            '   display: flex !important; align-items: center !important; justify-content: space-between !important;' +
-            ' }' +
-            ' [data-swai-sidebar-brand="1"] {' +
-            '   display: inline-flex; align-items: center; gap: 8px; padding-left: 4px;' +
-            '   pointer-events: none; user-select: none; -webkit-user-select: none; flex-shrink: 0;' +
-            ' }' +
-            ' [data-swai-sidebar-brand="1"] .swai-sidebar-icon {' +
-            '   width: 22px; height: 22px; flex-shrink: 0; display: block;' +
-            '   filter: drop-shadow(0 1px 4px rgba(99, 102, 241, 0.22));' +
-            ' }' +
-            ' [data-swai-sidebar-brand="1"] .swai-sidebar-name {' +
-            '   font-size: 16px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em;' +
-            '   color: var(--dsw-alias-label-primary, #111827);' +
-            ' }';
+          heroStyle.textContent = '[class*="_headline"]:has([class*="_fishHitbox"]), .pXSMma_headline { display: none !important; }';
           (document.head || document.documentElement).appendChild(heroStyle);
         }
-
-        var HERO_ATTR = 'data-swai-brand-hero';
-        var SWAI_HERO_SVG =
-          '<svg class="swai-hero-icon" width="30" height="30" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-          '<defs>' +
-          '<linearGradient id="swaiHeroGrad" x1="14" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">' +
-          '<stop offset="0%" stop-color="#0EA5E9"/>' +
-          '<stop offset="48%" stop-color="#6366F1"/>' +
-          '<stop offset="100%" stop-color="#E11D48"/>' +
-          '</linearGradient>' +
-          '<radialGradient id="swaiHeroGlow" cx="50%" cy="50%" r="50%">' +
-          '<stop offset="0%" stop-color="#38BDF8" stop-opacity="0.55"/>' +
-          '<stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>' +
-          '</radialGradient>' +
-          '</defs>' +
-          '<circle cx="32" cy="32" r="15" fill="url(#swaiHeroGlow)"/>' +
-          '<path d="M44.5 18.5C44.5 13.2 39.4 10 32.5 10C25.2 10 19.5 13.9 19.5 19.8C19.5 25.4 24.4 28.4 32 31.4C39.8 34.5 45 37.8 45 44.2C45 50.2 39.2 54 31.5 54C24.4 54 19.2 50.6 18.8 45.2" stroke="url(#swaiHeroGrad)" stroke-width="9.5" stroke-linecap="round"/>' +
-          '<path d="M42.2 17.6C40.6 14.3 36.8 12.6 32.2 12.6C26.7 12.6 22.4 15.2 22.2 19.4" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="2.1" stroke-linecap="round"/>' +
-          '<path d="M21.8 46.2C23.5 49.4 27.2 51.3 31.7 51.3C37.2 51.3 41.5 48.7 42.1 44.4" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="2.1" stroke-linecap="round"/>' +
-          '<path d="M32 23.2L34.1 29.9L40.8 32L34.1 34.1L32 40.8L29.9 34.1L23.2 32L29.9 29.9L32 23.2Z" fill="#FFFFFF"/>' +
-          '<circle cx="32" cy="32" r="1.8" fill="#2563EB"/>' +
-          '</svg>';
-
-        var SIDEBAR_BRAND_ATTR = 'data-swai-sidebar-brand';
-        var SWAI_SIDEBAR_SVG = SWAI_HERO_SVG
-          .replace('class="swai-hero-icon" width="30" height="30"', 'class="swai-sidebar-icon" width="22" height="22"')
-          .replace(/swaiHeroGrad/g, 'swaiSidebarGrad')
-          .replace(/swaiHeroGlow/g, 'swaiSidebarGlow');
-
-        function ensureBrandHero() {
-          var headlines = document.querySelectorAll('[class*="_headline"]');
-          var activeParents = [];
-          for (var i = 0; i < headlines.length; i++) {
-            var hl = headlines[i];
-            var isTarget = hl.classList.contains('pXSMma_headline') || !!hl.querySelector('[class*="_fishHitbox"]');
-            if (!isTarget) continue;
-            if (hl.closest('[inert]')) continue;
-            var parent = hl.parentElement;
-            if (!parent) continue;
-            activeParents.push(parent);
-            var existingHero = parent.querySelector(':scope > [' + HERO_ATTR + '="1"]');
-            if (!existingHero) {
-              var hero = document.createElement('div');
-              hero.setAttribute(HERO_ATTR, '1');
-              hero.innerHTML = SWAI_HERO_SVG + '<span class="swai-hero-text">说一声，Swai 来办</span>';
-              parent.insertBefore(hero, hl);
-            }
-          }
-          var allHeroes = document.querySelectorAll('[' + HERO_ATTR + '="1"]');
-          for (var j = 0; j < allHeroes.length; j++) {
-            var h = allHeroes[j];
-            if (activeParents.indexOf(h.parentElement) === -1 && h.parentElement) {
-              h.parentElement.removeChild(h);
-            }
-          }
-
-          // Expanded sidebar header brand (left side of logoRow)
-          var logoRows = document.querySelectorAll('[class*="_logoRow"]');
-          for (var r = 0; r < logoRows.length; r++) {
-            var row = logoRows[r];
-            if (row.closest('[inert]')) continue;
-            var existingBrand = row.querySelector(':scope > [' + SIDEBAR_BRAND_ATTR + '="1"]');
-            if (!existingBrand) {
-              var brand = document.createElement('div');
-              brand.setAttribute(SIDEBAR_BRAND_ATTR, '1');
-              brand.innerHTML = SWAI_SIDEBAR_SVG + '<span class="swai-sidebar-name">Swai</span>';
-              row.insertBefore(brand, row.firstChild);
-            } else if (row.firstElementChild !== existingBrand) {
-              row.insertBefore(existingBrand, row.firstChild);
-            }
-          }
-        }
-
-        window.__swaiEnsureBrandHero = ensureBrandHero;
 
         var BTN_ATTR = 'data-swai-settings-btn';
         var DOT_ATTR = 'data-swai-update-dot';
@@ -1069,16 +963,14 @@ struct Index {
           requestAnimationFrame(function() {
             rafScheduled = false;
             try { ensureSettingsBtn(); } catch (_e) {}
-            try { ensureBrandHero(); } catch (_e1) {}
             try { syncBackState(); } catch (_e2) {}
           });
         }
 
         window.__swaiBindLayoutBack();
         ensureSettingsBtn();
-        ensureBrandHero();
-        setTimeout(function() { ensureSettingsBtn(); ensureBrandHero(); window.__swaiBindLayoutBack(); }, 300);
-        setTimeout(function() { ensureSettingsBtn(); ensureBrandHero(); window.__swaiBindLayoutBack(); }, 1000);
+        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 300);
+        setTimeout(function() { ensureSettingsBtn(); window.__swaiBindLayoutBack(); }, 1000);
 
         if (typeof MutationObserver !== 'undefined' && document.body) {
           var obs = new MutationObserver(scheduleEnsure);
@@ -1856,7 +1748,6 @@ struct Index {
             Text('Swai 系统控制台')
               .fontSize(19)
               .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.font_primary'))
               .layoutWeight(1)
           }
           .width('100%')
@@ -1868,14 +1759,14 @@ struct Index {
               : '状态：未开启或未连接开发者调试')
               .fontSize(14)
               .layoutWeight(1)
-              .fontColor(this.connected ? $r('sys.color.confirm') : $r('sys.color.warning'))
+              .fontColor(this.connected ? '#0a7d28' : '#b45309')
 
             Button(this.connected ? '调试状态' : '配置向导')
               .fontSize(12)
               .height(28)
-              .backgroundColor($r('sys.color.comp_background_tertiary'))
-              .fontColor(this.connected ? $r('sys.color.confirm') : $r('sys.color.warning'))
-              .border({ width: 1, color: $r('sys.color.comp_divider') })
+              .backgroundColor(this.connected ? '#f0fdf4' : '#fffbeb')
+              .fontColor(this.connected ? '#15803d' : '#b45309')
+              .border({ width: 1, color: this.connected ? '#bbf7d0' : '#fde68a' })
               .borderRadius(8)
               .onClick(() => {
                 this.isDebugGuideOpen = true;
@@ -1898,36 +1789,27 @@ struct Index {
 
               Text('第 1 步：在「设置 → 系统 → 开发者选项」中开启「无线调试」。')
                 .fontSize(13)
-                .fontColor($r('sys.color.font_primary'))
                 .width('100%')
               Text('第 2 步：App 会自动查找设备上的调试服务；也可以把开发者选项里显示的端口填到下面。')
                 .fontSize(13)
-                .fontColor($r('sys.color.font_primary'))
                 .width('100%')
               Text('第 3 步：点击连接。设备会弹出「允许调试」的对话框，请选择「始终允许」。')
                 .fontSize(13)
-                .fontColor($r('sys.color.font_primary'))
                 .width('100%')
 
               Button('自动发现并连接')
                 .enabled(!this.busy)
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
-                .fontColor($r('sys.color.font_emphasize'))
-                .border({ width: 1, color: $r('sys.color.comp_divider') })
+                .backgroundColor('#f0f9ff')
+                .fontColor('#0284c7')
+                .border({ width: 1, color: '#bae6fd' })
                 .onClick(() => { this.discover(); })
                 .width('100%')
 
               TextInput({ text: this.host, placeholder: '127.0.0.1' })
-                .fontColor($r('sys.color.font_primary'))
-                .placeholderColor($r('sys.color.font_secondary'))
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
                 .onChange((value: string) => { this.host = value; })
                 .width('100%')
               TextInput({ text: this.port, placeholder: '开发者选项中的 5 位端口' })
                 .type(InputType.Number)
-                .fontColor($r('sys.color.font_primary'))
-                .placeholderColor($r('sys.color.font_secondary'))
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
                 .onChange((value: string) => { this.port = value; })
                 .width('100%')
 
@@ -1939,24 +1821,21 @@ struct Index {
                 .width('100%')
             }
             .padding(14)
-            .backgroundColor($r('sys.color.comp_background_list_card'))
+            .backgroundColor('#ffffff')
             .borderRadius(10)
-            .border({ width: 1, color: $r('sys.color.comp_divider') })
+            .border({ width: 1, color: '#e2e8f0' })
             .width('100%')
           } else {
             Column({ space: 10 }) {
               Text('命令以 uid 2000 (shell) 运行，SELinux 上下文 u:r:shell:s0。')
                 .fontSize(13)
-                .fontColor($r('sys.color.font_secondary'))
+                .fontColor('#475569')
                 .width('100%')
 
               TextInput({ text: this.command, placeholder: '输入 shell 命令，例如 top -n 1, id' })
-                .fontColor($r('sys.color.font_primary'))
-                .placeholderColor($r('sys.color.font_secondary'))
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
                 .cancelButton({
                   style: CancelButtonStyle.INPUT,
-                  icon: { size: 16, color: $r('sys.color.icon_secondary') }
+                  icon: { size: 16, color: '#94a3b8' }
                 })
                 .onChange((value: string) => { this.command = value; })
                 .onSubmit(() => {
@@ -1983,9 +1862,9 @@ struct Index {
                 }
 
                 Button('清屏')
-                  .backgroundColor($r('sys.color.comp_background_tertiary'))
-                  .fontColor($r('sys.color.font_primary'))
-                  .border({ width: 1, color: $r('sys.color.comp_divider') })
+                  .backgroundColor('#f1f5f9')
+                  .fontColor('#475569')
+                  .border({ width: 1, color: '#cbd5e1' })
                   .onClick(() => { this.clearOutput(); })
               }
               .width('100%')
@@ -1995,7 +1874,7 @@ struct Index {
                 Text('终端输出')
                   .fontSize(13)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('sys.color.font_primary'))
+                  .fontColor('#334155')
 
                 Blank()
 
@@ -2003,9 +1882,9 @@ struct Index {
                   Button('复制')
                     .fontSize(11)
                     .height(24)
-                    .backgroundColor($r('sys.color.comp_background_tertiary'))
-                    .fontColor($r('sys.color.font_primary'))
-                    .border({ width: 1, color: $r('sys.color.comp_divider') })
+                    .backgroundColor('#f1f5f9')
+                    .fontColor('#334155')
+                    .border({ width: 1, color: '#cbd5e1' })
                     .borderRadius(4)
                     .onClick(() => { this.copyOutput(); })
 
@@ -2027,7 +1906,7 @@ struct Index {
                   Text(this.output.length > 0 ? this.output : '(暂无输出，点击「执行」运行命令)')
                     .fontSize(12)
                     .fontFamily('monospace')
-                    .fontColor(this.output.length > 0 ? '#38bdf8' : '#94a3b8')
+                    .fontColor(this.output.length > 0 ? '#38bdf8' : '#64748b')
                     .copyOption(CopyOptions.LocalDevice)
                 }
                 .scrollable(ScrollDirection.Horizontal)
@@ -2046,9 +1925,9 @@ struct Index {
               .align(Alignment.TopStart)
             }
             .padding(14)
-            .backgroundColor($r('sys.color.comp_background_list_card'))
+            .backgroundColor('#ffffff')
             .borderRadius(10)
-            .border({ width: 1, color: $r('sys.color.comp_divider') })
+            .border({ width: 1, color: '#e2e8f0' })
             .width('100%')
           }
 
@@ -2056,20 +1935,19 @@ struct Index {
             Text(this.message)
               .fontSize(13)
               .width('100%')
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor('#64748b')
           }
 
           Text('已授权的应用')
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_primary'))
             .width('100%')
             .margin({ top: 8 })
 
           if (this.grants.length === 0) {
             Text('还没有应用被授权。')
               .fontSize(13)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor('#8a8a8a')
               .width('100%')
           } else {
             ForEach(this.grants, (entry: GrantEntry) => {
@@ -2077,11 +1955,10 @@ struct Index {
                 Column({ space: 2 }) {
                   Text(entry.bundleName)
                     .fontSize(13)
-                    .fontColor($r('sys.color.font_primary'))
                     .width('100%')
                   Text(new Date(entry.grantedAt).toLocaleString())
                     .fontSize(11)
-                    .fontColor($r('sys.color.font_secondary'))
+                    .fontColor('#8a8a8a')
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
@@ -2094,23 +1971,22 @@ struct Index {
               }
               .width('100%')
               .padding(10)
-              .backgroundColor($r('sys.color.comp_background_list_card'))
+              .backgroundColor('#ffffff')
               .borderRadius(8)
-              .border({ width: 1, color: $r('sys.color.comp_divider') })
+              .border({ width: 1, color: '#e2e8f0' })
             }, (entry: GrantEntry) => entry.bundleName)
           }
 
           if (this.publicKey.length > 0) {
             Text('客户端公钥（设备据此记住本应用）')
               .fontSize(13)
-              .fontColor($r('sys.color.font_primary'))
               .width('100%')
               .margin({ top: 8 })
             Text(this.publicKey)
               .fontSize(10)
               .width('100%')
               .maxLines(4)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor('#8a8a8a')
               .copyOption(CopyOptions.LocalDevice)
           }
         }
@@ -2122,7 +1998,7 @@ struct Index {
       .height('100%')
       .scrollBar(BarState.Auto)
       .edgeEffect(EdgeEffect.Spring)
-      .backgroundColor($r('sys.color.background_secondary'))
+      .backgroundColor('#f8fafc')
     }
   }
 
@@ -2372,7 +2248,7 @@ struct Index {
                     Text('Swai')
                       .fontSize(16)
                       .fontWeight(FontWeight.Bold)
-                      .fontColor($r('sys.color.font_primary'))
+                      .fontColor('#0f172a')
                   }
                   .layoutWeight(1)
 
@@ -2382,8 +2258,8 @@ struct Index {
                       .height(28)
                       .padding({ left: 10, right: 10 })
                       .borderRadius(14)
-                      .backgroundColor($r('sys.color.comp_background_tertiary'))
-                      .fontColor($r('sys.color.font_emphasize'))
+                      .backgroundColor('#e0f2fe')
+                      .fontColor('#0284c7')
                       .onClick(() => {
                         this.runDeferredInit();
                         this.isSettingsOpen = true;
@@ -2394,8 +2270,8 @@ struct Index {
                       .height(28)
                       .padding({ left: 10, right: 10 })
                       .borderRadius(14)
-                      .backgroundColor($r('sys.color.comp_background_tertiary'))
-                      .fontColor($r('sys.color.font_primary'))
+                      .backgroundColor('#f1f5f9')
+                      .fontColor('#475569')
                       .onClick(() => {
                         this.reloadDsh();
                       })
@@ -2403,23 +2279,23 @@ struct Index {
                 }
                 .width('100%')
                 .padding({ left: 16, right: 16, top: 14, bottom: 12 })
-                .backgroundColor($r('sys.color.comp_background_list_card'))
-                .border({ width: { bottom: 0.6 }, color: $r('sys.color.comp_divider') })
+                .backgroundColor('#ffffff')
+                .border({ width: { bottom: 0.6 }, color: '#e2e8f0' })
 
                 Column({ space: 10 }) {
                   LoadingProgress()
                     .width(36)
                     .height(36)
-                    .color($r('sys.color.icon_emphasize'))
+                    .color('#0284c7')
 
                   Text(this.dshLoadingStatusText)
                     .fontSize(16)
                     .fontWeight(FontWeight.Bold)
-                    .fontColor($r('sys.color.font_primary'))
+                    .fontColor('#0f172a')
 
                   Text(this.dshLoadingDetailText)
                     .fontSize(12)
-                    .fontColor($r('sys.color.font_secondary'))
+                    .fontColor('#64748b')
                     .textAlign(TextAlign.Center)
                     .padding({ left: 24, right: 24 })
                 }
@@ -2432,7 +2308,7 @@ struct Index {
                   if (this.instantDraftText.trim().length > 0) {
                     Text('草稿已暂存，界面就绪后将自动填入')
                       .fontSize(11)
-                      .fontColor($r('sys.color.font_emphasize'))
+                      .fontColor('#0284c7')
                       .width('100%')
                       .padding({ left: 4 })
                   }
@@ -2444,9 +2320,7 @@ struct Index {
                       .layoutWeight(1)
                       .height(42)
                       .fontSize(14)
-                      .fontColor($r('sys.color.font_primary'))
-                      .placeholderColor($r('sys.color.font_secondary'))
-                      .backgroundColor($r('sys.color.comp_background_tertiary'))
+                      .backgroundColor('#f8fafc')
                       .borderRadius(21)
                       .padding({ left: 16, right: 16 })
                       .onChange((val: string) => {
@@ -2457,12 +2331,12 @@ struct Index {
                 }
                 .width('100%')
                 .padding({ left: 14, right: 14, top: 10, bottom: 16 })
-                .backgroundColor($r('sys.color.comp_background_list_card'))
-                .border({ width: { top: 0.6 }, color: $r('sys.color.comp_divider') })
+                .backgroundColor('#ffffff')
+                .border({ width: { top: 0.6 }, color: '#e2e8f0' })
               }
               .width('100%')
               .height('100%')
-              .backgroundColor($r('sys.color.background_secondary'))
+              .backgroundColor('#f8fafc')
               .transition(TransitionEffect.OPACITY.animation({ duration: FULLSCREEN_TRANSITION_EXIT_MS, curve: Curve.EaseOut }))
             }
           }
@@ -2605,12 +2479,12 @@ struct Index {
               Text('‹')
                 .fontSize(22)
                 .fontWeight(FontWeight.Medium)
-                .fontColor($r('sys.color.font_primary'))
+                .fontColor('#1C1C1E')
                 .offset({ y: -1 })
             }
             .width(34)
             .height(34)
-            .backgroundColor($r('sys.color.comp_background_tertiary'))
+            .backgroundColor('#F2F2F7')
             .onClick(() => {
               this.isFileViewerOpen = false;
             })
@@ -2618,7 +2492,7 @@ struct Index {
             Text(this.getFileViewerBasename())
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
-              .fontColor($r('sys.color.font_primary'))
+              .fontColor('#1C1C1E')
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1)
@@ -2626,8 +2500,8 @@ struct Index {
             Button('复制')
               .height(32)
               .fontSize(13)
-              .fontColor($r('sys.color.font_primary'))
-              .backgroundColor($r('sys.color.comp_background_tertiary'))
+              .fontColor('#1C1C1E')
+              .backgroundColor('#F2F2F7')
               .borderRadius(16)
               .padding({ left: 12, right: 12 })
               .onClick(() => {
@@ -2638,7 +2512,7 @@ struct Index {
               .height(32)
               .fontSize(13)
               .fontColor('#FFFFFF')
-              .backgroundColor(this.fileViewerDirty ? '#0A59F7' : '#334155')
+              .backgroundColor(this.fileViewerDirty ? '#0A59F7' : '#1C1C1E')
               .borderRadius(16)
               .padding({ left: 14, right: 14 })
               .onClick(() => {
@@ -2649,28 +2523,27 @@ struct Index {
           .height(48)
           .padding({ left: 16, right: 16 })
           .alignItems(VerticalAlign.Center)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
+          .backgroundColor('#FFFFFF')
 
           // Path bar
           Text(this.fileViewerPath)
             .width('100%')
             .fontSize(11)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor('#6E6E73')
             .padding({ left: 16, right: 16, top: 6, bottom: 8 })
-            .backgroundColor($r('sys.color.background_secondary'))
+            .backgroundColor('#F7F8FA')
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
 
-          Divider().color($r('sys.color.comp_divider')).strokeWidth(0.5)
+          Divider().color('#E5E5EA').strokeWidth(0.5)
 
           // Editable monospace YAML/text content
           TextArea({ text: this.fileViewerContent, placeholder: '空文件' })
             .width('100%')
             .layoutWeight(1)
             .fontSize(13)
-            .fontColor($r('sys.color.font_primary'))
-            .placeholderColor($r('sys.color.font_secondary'))
-            .backgroundColor($r('sys.color.comp_background_list_card'))
+            .fontColor('#1C1C1E')
+            .backgroundColor('#FFFFFF')
             .borderRadius(0)
             .padding({ left: 14, right: 14, top: 12, bottom: 24 })
             .onChange((val: string) => {
@@ -2682,7 +2555,7 @@ struct Index {
         }
         .width('100%')
         .height('100%')
-        .backgroundColor($r('sys.color.comp_background_list_card'))
+        .backgroundColor('#FFFFFF')
         .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.BOTTOM])
         .zIndex(920)
       }

@@ -58,7 +58,7 @@ export struct SettingsPage {
   @StorageProp(APP_STORAGE_SPLASH_CUSTOM_PATH) splashCustomPath: string = '';
   @StorageProp(APP_STORAGE_SPLASH_CUSTOM_NAME) splashCustomName: string = '';
   @StorageProp(APP_STORAGE_SPLASH_MUTED) splashMuted: boolean = true;
-  @StorageProp('bgKeepAliveMode') bgKeepAliveMode: KeepAliveMode = 'dataTransfer';
+  @StorageProp('bgKeepAliveMode') bgKeepAliveMode: KeepAliveMode = 'location';
   @StorageProp('bgKeepAliveActive') bgKeepAliveActive: boolean = false;
   @StorageProp('bgKeepAliveStatusText') bgKeepAliveStatusText: string = '准备启动';
   @StorageProp('thinkingCapsuleEnabled') thinkingCapsuleEnabled: boolean = true;
@@ -113,6 +113,8 @@ export struct SettingsPage {
 
   private getKeepAliveModeLabel(mode: KeepAliveMode): string {
     switch (mode) {
+      case 'location':
+        return '模拟定位';
       case 'dataTransfer':
         return '模拟下载';
       case 'taskKeeping':
@@ -309,6 +311,21 @@ export struct SettingsPage {
         .contentFont({ size: 13, weight: FontWeight.Medium })
         .contentFontColor($r('sys.color.font_secondary'))
         .enabled(false)
+
+      MenuItem({
+        content: '模拟定位',
+        symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.compass_circle'))
+          .fontColor([$r('sys.color.icon_primary')]),
+        symbolEndIcon: this.bgKeepAliveMode === 'location'
+          ? new SymbolGlyphModifier($r('sys.symbol.checkmark')).fontColor([$r('sys.color.icon_emphasize')])
+          : undefined
+      })
+        .contentFont({ size: 15 })
+        .contentFontColor(this.bgKeepAliveMode === 'location' ? $r('sys.color.icon_emphasize') : $r('sys.color.font_primary'))
+        .onClick(() => {
+          BackgroundKeepAliveManager.getInstance().setMode('location');
+          this.showKeepAliveMenu = false;
+        })
 
       MenuItem({
         content: '模拟下载',

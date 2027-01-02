@@ -70,17 +70,43 @@ export struct DeveloperDebugGuide {
     }
   }
 
-  private getBannerDotColor(): ResourceColor {
+  private getBannerBgColor(): string {
     if (this.connected || this.phase === 'connected') {
-      return $r('sys.color.confirm');
+      return '#f0fdf4';
     }
     if (this.phase === 'checking' || this.phase === 'awaiting_auth') {
-      return $r('sys.color.icon_emphasize');
+      return '#f0f9ff';
     }
     if (this.phase === 'auth_rejected') {
-      return $r('sys.color.alert');
+      return '#fef2f2';
     }
-    return $r('sys.color.warning');
+    return '#fffbeb';
+  }
+
+  private getBannerBorderColor(): string {
+    if (this.connected || this.phase === 'connected') {
+      return '#bbf7d0';
+    }
+    if (this.phase === 'checking' || this.phase === 'awaiting_auth') {
+      return '#bae6fd';
+    }
+    if (this.phase === 'auth_rejected') {
+      return '#fecaca';
+    }
+    return '#fde68a';
+  }
+
+  private getBannerDotColor(): string {
+    if (this.connected || this.phase === 'connected') {
+      return '#16a34a';
+    }
+    if (this.phase === 'checking' || this.phase === 'awaiting_auth') {
+      return '#0284c7';
+    }
+    if (this.phase === 'auth_rejected') {
+      return '#dc2626';
+    }
+    return '#d97706';
   }
 
   private getBannerTitle(): string {
@@ -182,7 +208,7 @@ export struct DeveloperDebugGuide {
                   LoadingProgress()
                     .width(14)
                     .height(14)
-                    .color($r('sys.color.icon_emphasize'))
+                    .color('#0284c7')
                 } else {
                   Circle({ width: 8, height: 8 })
                     .fill(this.getBannerDotColor())
@@ -190,7 +216,7 @@ export struct DeveloperDebugGuide {
                 Text(this.getBannerTitle())
                   .fontSize(14)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor($r('sys.color.font_primary'))
+                  .fontColor('#0f172a')
                   .layoutWeight(1)
               }
               .width('100%')
@@ -198,15 +224,15 @@ export struct DeveloperDebugGuide {
 
               Text(this.getBannerDesc())
                 .fontSize(12)
-                .fontColor($r('sys.color.font_secondary'))
+                .fontColor('#475569')
                 .lineHeight(18)
                 .width('100%')
             }
             .width('100%')
             .padding(14)
-            .backgroundColor($r('sys.color.comp_background_list_card'))
+            .backgroundColor(this.getBannerBgColor())
             .borderRadius(16)
-            .border({ width: 1, color: $r('sys.color.comp_divider') })
+            .border({ width: 1, color: this.getBannerBorderColor() })
 
             if (this.connected) {
               this.buildConnectedBody();
@@ -235,25 +261,25 @@ export struct DeveloperDebugGuide {
     Column({ space: 12 }) {
       Column({ space: 10 }) {
         this.buildInfoRow('调试通道地址', `${this.host.length > 0 ? this.host : '127.0.0.1'}:${this.port > 0 ? this.port : this.lastPort}`)
-        Divider().color($r('sys.color.comp_divider'))
+        Divider().color('#f1f5f9')
         this.buildInfoRow(
           '权限上下文校验',
           this.uidVerified && this.uidInfo.length > 0
             ? this.uidInfo
             : (this.uidInfo.length > 0 ? this.uidInfo : '尚未校验，可点击下方验证')
         )
-        Divider().color($r('sys.color.comp_divider'))
+        Divider().color('#f1f5f9')
         this.buildInfoRow('本机信任公钥', formatPublicKeyFingerprint(this.publicKey))
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('sys.color.comp_background_list_card'))
+      .backgroundColor('#f8fafc')
       .borderRadius(12)
-      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .border({ width: 1, color: '#e2e8f0' })
 
       Text('提示：关闭系统「无线调试」开关后，Swai 会在切回前台或执行命令时自动识别断连并重新引导。')
         .fontSize(11)
-        .fontColor($r('sys.color.font_secondary'))
+        .fontColor('#64748b')
         .lineHeight(17)
         .width('100%')
 
@@ -263,9 +289,9 @@ export struct DeveloperDebugGuide {
           .height(38)
           .layoutWeight(1)
           .borderRadius(10)
-          .backgroundColor($r('sys.color.comp_background_tertiary'))
-          .fontColor($r('sys.color.font_emphasize'))
-          .border({ width: 1, color: $r('sys.color.comp_divider') })
+          .backgroundColor('#f0f9ff')
+          .fontColor('#0284c7')
+          .border({ width: 1, color: '#bae6fd' })
           .enabled(!this.isBusy)
           .onClick(() => {
             if (this.onVerifyUid) {
@@ -278,9 +304,9 @@ export struct DeveloperDebugGuide {
           .height(38)
           .layoutWeight(1)
           .borderRadius(10)
-          .backgroundColor($r('sys.color.comp_background_tertiary'))
-          .fontColor($r('sys.color.alert'))
-          .border({ width: 1, color: $r('sys.color.comp_divider') })
+          .backgroundColor('#fef2f2')
+          .fontColor('#dc2626')
+          .border({ width: 1, color: '#fecaca' })
           .enabled(!this.isBusy)
           .onClick(() => {
             if (this.onDisconnect) {
@@ -317,11 +343,11 @@ export struct DeveloperDebugGuide {
           Text('激活开发者模式（已开启可跳过）')
             .fontSize(13)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
+            .fontColor('#1e293b')
             .layoutWeight(1)
           Text(this.step1Expanded ? '收起 ▲' : '查看步骤 ▼')
             .fontSize(11)
-            .fontColor($r('sys.color.font_emphasize'))
+            .fontColor('#0284c7')
         }
         .width('100%')
         .onClick(() => {
@@ -331,16 +357,16 @@ export struct DeveloperDebugGuide {
         if (this.step1Expanded) {
           Text('打开系统「设置 → 关于本机」，连续点击「版本号 / HarmonyOS 版本」7 次，按提示输入锁屏密码即可激活「开发者选项」。')
             .fontSize(12)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor('#475569')
             .lineHeight(18)
             .width('100%')
         }
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('sys.color.comp_background_list_card'))
+      .backgroundColor('#f8fafc')
       .borderRadius(12)
-      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .border({ width: 1, color: '#e2e8f0' })
 
       // Step 2: Enable Wireless Debugging & jump to Settings
       Column({ space: 8 }) {
@@ -349,14 +375,14 @@ export struct DeveloperDebugGuide {
           Text('打开系统「无线调试」')
             .fontSize(13)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
+            .fontColor('#1e293b')
             .layoutWeight(1)
         }
         .width('100%')
 
         Text('进入「设置 → 系统 → 开发者选项」，找到并打开「无线调试」。开启通常需先连接 Wi-Fi；开启后切回 Swai 将自动复检。')
           .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor('#475569')
           .lineHeight(18)
           .width('100%')
 
@@ -366,9 +392,9 @@ export struct DeveloperDebugGuide {
           .height(38)
           .width('100%')
           .borderRadius(10)
-          .backgroundColor($r('sys.color.comp_background_tertiary'))
-          .fontColor($r('sys.color.font_emphasize'))
-          .border({ width: 1, color: $r('sys.color.comp_divider') })
+          .backgroundColor('#f0f9ff')
+          .fontColor('#0284c7')
+          .border({ width: 1, color: '#bae6fd' })
           .onClick(() => {
             if (this.onOpenSettings) {
               this.onOpenSettings();
@@ -377,9 +403,9 @@ export struct DeveloperDebugGuide {
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('sys.color.comp_background_list_card'))
+      .backgroundColor('#f8fafc')
       .borderRadius(12)
-      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .border({ width: 1, color: '#e2e8f0' })
 
       // Step 3: Auto-detect + Always Allow + Collapsible manual fallback
       Column({ space: 8 }) {
@@ -391,14 +417,14 @@ export struct DeveloperDebugGuide {
           Text('自动检测并允许调试授权')
             .fontSize(13)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
+            .fontColor('#1e293b')
             .layoutWeight(1)
         }
         .width('100%')
 
         Text('点击下方按钮自动查找本机调试端口。系统弹出「允许无线调试吗」时请勾选「始终允许」。')
           .fontSize(12)
-          .fontColor($r('sys.color.font_secondary'))
+          .fontColor('#475569')
           .lineHeight(18)
           .width('100%')
 
@@ -427,7 +453,7 @@ export struct DeveloperDebugGuide {
           Text(this.manualExpanded ? '▾ 收起手动输入端口' : '▸ 没检测到？手动输入端口号')
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('sys.color.font_emphasize'))
+            .fontColor('#0284c7')
         }
         .width('100%')
         .padding({ top: 4, bottom: 2 })
@@ -439,7 +465,7 @@ export struct DeveloperDebugGuide {
           Column({ space: 8 }) {
             Text('请在「开发者选项 → 无线调试」页面查看「IP 地址和端口」，把冒号后的 5 位端口号填到下方：')
               .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor('#64748b')
               .lineHeight(16)
               .width('100%')
 
@@ -447,12 +473,10 @@ export struct DeveloperDebugGuide {
               TextInput({ text: this.hostInput, placeholder: '127.0.0.1' })
                 .height(36)
                 .fontSize(13)
-                .fontColor($r('sys.color.font_primary'))
-                .placeholderColor($r('sys.color.font_secondary'))
                 .layoutWeight(1)
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
+                .backgroundColor('#ffffff')
                 .borderRadius(8)
-                .border({ width: 1, color: $r('sys.color.comp_divider') })
+                .border({ width: 1, color: '#cbd5e1' })
                 .onChange((value: string) => {
                   this.hostInput = value;
                 })
@@ -461,12 +485,10 @@ export struct DeveloperDebugGuide {
                 .type(InputType.Number)
                 .height(36)
                 .fontSize(13)
-                .fontColor($r('sys.color.font_primary'))
-                .placeholderColor($r('sys.color.font_secondary'))
                 .layoutWeight(1)
-                .backgroundColor($r('sys.color.comp_background_tertiary'))
+                .backgroundColor('#ffffff')
                 .borderRadius(8)
-                .border({ width: 1, color: $r('sys.color.comp_divider') })
+                .border({ width: 1, color: '#cbd5e1' })
                 .onChange((value: string) => {
                   this.portInput = value;
                   this.portErrorText = '';
@@ -477,7 +499,7 @@ export struct DeveloperDebugGuide {
             if (this.portErrorText.length > 0) {
               Text(this.portErrorText)
                 .fontSize(11)
-                .fontColor($r('sys.color.alert'))
+                .fontColor('#dc2626')
                 .width('100%')
             }
 
@@ -495,16 +517,16 @@ export struct DeveloperDebugGuide {
           }
           .width('100%')
           .padding(10)
-          .backgroundColor($r('sys.color.comp_background_tertiary'))
+          .backgroundColor('#ffffff')
           .borderRadius(10)
-          .border({ width: 1, color: $r('sys.color.comp_divider') })
+          .border({ width: 1, color: '#e2e8f0' })
         }
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('sys.color.comp_background_list_card'))
+      .backgroundColor('#f8fafc')
       .borderRadius(12)
-      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .border({ width: 1, color: '#e2e8f0' })
 
       // Step 4: Connectivity verification preview
       Row({ space: 8 }) {
@@ -513,10 +535,10 @@ export struct DeveloperDebugGuide {
           Text('自动校验连通性 (uid 2000)')
             .fontSize(13)
             .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
+            .fontColor('#1e293b')
           Text('连接成功后自动执行 id 验证，确认即可开始跨应用自动化与 Shell 终端。')
             .fontSize(11)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor('#64748b')
             .lineHeight(16)
         }
         .layoutWeight(1)
@@ -524,9 +546,9 @@ export struct DeveloperDebugGuide {
       }
       .width('100%')
       .padding(12)
-      .backgroundColor($r('sys.color.comp_background_list_card'))
+      .backgroundColor('#f8fafc')
       .borderRadius(12)
-      .border({ width: 1, color: $r('sys.color.comp_divider') })
+      .border({ width: 1, color: '#e2e8f0' })
       .alignItems(VerticalAlign.Top)
 
       // Optional diagnostic error details
@@ -534,7 +556,7 @@ export struct DeveloperDebugGuide {
         Column({ space: 4 }) {
           Text(this.showDiagnosticDetail ? '▾ 隐藏诊断信息' : '▸ 查看最近探测诊断信息')
             .fontSize(11)
-            .fontColor($r('sys.color.font_secondary'))
+            .fontColor('#64748b')
             .onClick(() => {
               this.showDiagnosticDetail = !this.showDiagnosticDetail;
             })
@@ -542,10 +564,10 @@ export struct DeveloperDebugGuide {
             Text(this.lastError)
               .fontSize(11)
               .fontFamily('monospace')
-              .fontColor($r('sys.color.font_secondary'))
+              .fontColor('#475569')
               .width('100%')
               .padding(8)
-              .backgroundColor($r('sys.color.comp_background_tertiary'))
+              .backgroundColor('#f1f5f9')
               .borderRadius(8)
               .copyOption(CopyOptions.LocalDevice)
           }
@@ -559,8 +581,8 @@ export struct DeveloperDebugGuide {
         .height(36)
         .width('100%')
         .borderRadius(10)
-        .backgroundColor($r('sys.color.comp_background_tertiary'))
-        .fontColor($r('sys.color.font_primary'))
+        .backgroundColor('#f1f5f9')
+        .fontColor('#475569')
         .onClick(() => {
           if (this.onClose) {
             this.onClose();
@@ -588,11 +610,11 @@ export struct DeveloperDebugGuide {
     Row({ space: 12 }) {
       Text(label)
         .fontSize(12)
-        .fontColor($r('sys.color.font_secondary'))
+        .fontColor('#64748b')
       Text(value)
         .fontSize(12)
         .fontWeight(FontWeight.Medium)
-        .fontColor($r('sys.color.font_primary'))
+        .fontColor('#0f172a')
         .textAlign(TextAlign.End)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })

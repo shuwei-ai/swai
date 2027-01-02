@@ -6,6 +6,7 @@ import calendarToolTest from './CalendarTool.test';
 import publicFileToolTest from './PublicFileTool.test';
 import torchToolTest from './TorchTool.test';
 import deviceToolTest from './DeviceTool.test';
+import locationToolTest from './LocationTool.test';
 import notifyToolTest from './NotifyTool.test';
 import remoteBashToolTest from './RemoteBashTool.test';
 import automationPresenceTrackerTest from './AutomationPresenceTracker.test';
@@ -19,6 +20,7 @@ export default function testsuite() {
   publicFileToolTest();
   torchToolTest();
   deviceToolTest();
+  locationToolTest();
   notifyToolTest();
   remoteBashToolTest();
   automationPresenceTrackerTest();

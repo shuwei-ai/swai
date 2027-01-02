@@ -617,7 +617,7 @@ export function apply(ctx) {
           '- For WeChat Official Account formatting and draft publishing, use `wechat_render_article` and `wechat_post_draft`.',
           '- Do NOT attempt to launch external browser apps (like com.huawei.hmos.browser) via shell commands or `ui(action="launch_app")` unless explicitly requested by the user.',
           uiJevLine,
-          '- For native HarmonyOS system capabilities (Calendar, System File Manager / Gallery, Flashlight/Torch, Device Status/Clipboard/Vibration/Screen, Local System Notifications), use the unified `hmos_service` gateway tool instead of simulating taps in those system apps. Load the matching DSH skill (`hmos-calendar`, `hmos-files`, `hmos-notify`, `hmos-device`, `hmos-torch`) OR call `hmos_service({ service, action: "help" })` to inspect exact parameter schemas before calling unfamiliar actions.',
+          '- For native HarmonyOS system capabilities (Calendar, System File Manager / Gallery, Flashlight/Torch, Device Status/Clipboard/Vibration/Screen, Location/Geocoding, Local System Notifications), use the unified `hmos_service` gateway tool instead of simulating taps in those system apps. Load the matching DSH skill (`hmos-calendar`, `hmos-files`, `hmos-notify`, `hmos-device`, `hmos-location`, `hmos-torch`) OR call `hmos_service({ service, action: "help" })` to inspect exact parameter schemas before calling unfamiliar actions.',
           '- For inspecting the current device screen visually (e.g. unlabeled icons, Canvas/WebView/ad screens, or final visual verification), call `capture_screen`. Vision-capable models receive the clean full screenshot inline; text-only models receive the saved file path and can follow up with `ui(action="ocr")` or `ui(action="dump_tree")`.',
           '- You have direct access to `glob` and `grep` (in-process native filesystem search), `read`/`write`/`edit` for workspace files, `bash` for HarmonyOS system commands (runs with `uid=2000` and automatically bridges `/data/storage/` sandbox paths via debug mount), `offline_code` for Python 3.13 / JS V8 execution (supports `code` or workspace `path`, `import hdc`, `import pip`, and `PIL`), `remote_bash` for multi-host remote Linux/macOS execution via SSH (call `remote_bash({ action: "list" })` / `action: "test"` / `server`), and `remote_adb` for controlling LAN Android phones running `adb tcpip 5555` (`action`: `list`, `test`, `exec`, `screenshot`, `ui_tree`, `tap`, `swipe`, `input_text`, `key`, `launch_app`, `pull`, `push`; never confuse remote Android tasks with local HarmonyOS `ui`/`capture_screen`).'
         ].join('\n');
@@ -1981,8 +1981,8 @@ export function apply(ctx) {
   }));
 
   // 14. Unified HarmonyOS Native Kit Service Gateway (`hmos_service`)
-  // Single compact gateway tool for all HarmonyOS Kit services (calendar, files, torch, device, notify)
-  const ALLOWED_HMOS_SERVICES = new Set(['calendar', 'files', 'torch', 'device', 'notify']);
+  // Single compact gateway tool for all HarmonyOS Kit services (calendar, files, torch, device, location, notify)
+  const ALLOWED_HMOS_SERVICES = new Set(['calendar', 'files', 'torch', 'device', 'location', 'notify']);
   const HMOS_SERVICE_HELP = {
     notify: {
       service: 'notify',
@@ -2010,6 +2010,17 @@ export function apply(ctx) {
         stop_vibrate: { required: 'none', example: { service: 'device', action: 'stop_vibrate', params: {} } },
         keep_screen_on: { required: 'enabled (boolean)', example: { service: 'device', action: 'keep_screen_on', params: { enabled: true } } },
         window_brightness: { required: 'brightness (number 0.0..1.0, or -1 to follow system)', example: { service: 'device', action: 'window_brightness', params: { brightness: 0.8 } } }
+      }
+    },
+    location: {
+      service: 'location',
+      summary: 'One-shot device location (current/last) and forward/reverse geocoding.',
+      actions: {
+        status: { required: 'none', example: { service: 'location', action: 'status', params: {} } },
+        current: { required: 'none', optional: 'priority ("fast"|"accuracy", default "fast"), timeout_ms (3000-30000, default 10000), include_address (boolean, default true), locale (default "zh_CN")', example: { service: 'location', action: 'current', params: { priority: 'fast', include_address: true } } },
+        last: { required: 'none', optional: 'include_address (boolean, default true), locale (default "zh_CN")', example: { service: 'location', action: 'last', params: { include_address: true } } },
+        reverse_geocode: { required: 'latitude (-90..90), longitude (-180..180)', optional: 'max_items (1-10), locale', example: { service: 'location', action: 'reverse_geocode', params: { latitude: 39.9087, longitude: 116.3975 } } },
+        geocode: { required: 'address (non-empty string)', optional: 'max_items (1-10), locale, country (e.g. "CN")', example: { service: 'location', action: 'geocode', params: { address: '北京天安门' } } }
       }
     },
     torch: {
@@ -2052,15 +2063,16 @@ export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'hmos_service',
     description: [
-      'Unified gateway for HarmonyOS native system Kit services ("calendar", "files", "torch", "device", "notify"). Pass action="help" on any service to retrieve its complete JSON parameter schema & examples.',
+      'Unified gateway for HarmonyOS native system Kit services ("calendar", "files", "torch", "device", "location", "notify"). Pass action="help" on any service to retrieve its complete JSON parameter schema & examples.',
       'Key notify params: send { title, text, additional_text?, slot_type? }; list {}; cancel { id (>=50000) }; cancel_all {}.',
       'Key device params: status/battery/network {}; clipboard_set { text, mime_type? }; vibrate { duration_ms? (10-5000), usage?, preset_id?, count? }; keep_screen_on { enabled }; window_brightness { brightness (0..1 or -1) }.',
+      'Key location params: status/last {}; current { priority? ("fast"|"accuracy"), timeout_ms?, include_address? }; reverse_geocode { latitude, longitude }; geocode { address }.',
       'Key torch params: on/off/toggle/auto/status {}; set { mode ("on"|"off"|"auto") }.'
     ].join(' '),
     parameters: {
       service: {
         type: 'string',
-        description: 'Target HarmonyOS native service name ("calendar", "files", "torch", "device", or "notify")',
+        description: 'Target HarmonyOS native service name ("calendar", "files", "torch", "device", "location", or "notify")',
         required: true
       },
       action: {
@@ -2071,7 +2083,7 @@ export function apply(ctx) {
       params: {
         type: 'object',
         additionalProperties: true,
-        description: 'Action-specific JSON object arguments (e.g. notify.send: { title: "完成", text: "详情" }; device.clipboard_set: { text: "..." }; torch.set: { mode: "on" }).'
+        description: 'Action-specific JSON object arguments (e.g. notify.send: { title: "完成", text: "详情" }; device.clipboard_set: { text: "..." }; location.reverse_geocode: { latitude: 39.9, longitude: 116.4 }; torch.set: { mode: "on" }).'
       }
     },
     output: {
@@ -2117,6 +2129,8 @@ export function apply(ctx) {
         timeoutMs = 90000;
       } else if (service === 'torch' || service === 'device') {
         timeoutMs = 10000;
+      } else if (service === 'location') {
+        timeoutMs = 35000;
       } else if (service === 'notify') {
         timeoutMs = 15000;
       }

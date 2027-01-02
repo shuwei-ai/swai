@@ -406,16 +406,6 @@ bool DshHost::Start(const DshHostOptions& options, std::string& errOut) {
                     "- id: ui-session-panel\n"
                     "  disabled: true\n"
                     "- id: ui-brand-official\n"
-                    "  disabled: true\n"
-                    "- id: ui-settings-account\n"
-                    "  disabled: true\n"
-                    "- id: ui-plugin-manager\n"
-                    "  disabled: true\n"
-                    "- id: ui-connector-account\n"
-                    "  disabled: true\n"
-                    "- id: mcp-account\n"
-                    "  disabled: true\n"
-                    "- id: deepseek-chat-import\n"
                     "  disabled: true\n",
                     tools_mjs.c_str(),
                     options.workspace_root.c_str());
