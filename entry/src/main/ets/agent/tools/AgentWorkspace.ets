@@ -18,7 +18,7 @@ const DOMAIN: number = 0x0001;
 const TAG: string = 'AgentWorkspace';
 const DSH_RUNTIME_VERSION: string = '0.3.0-rc.4';
 const DSH_ARCHIVE_STAMP: string = '0.3.0-rc.4-slim1-bundle9-wb-asr-spin';
-const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf54-dsh-layout-back-hook';
+const DSH_PATCH_STAMP: string = '0.3.0-rc.4-perf55-tv-mcp-skill';
 const BUILTIN_DSH_SKILLS: string[] = [
   'hmos-calendar',
   'hmos-files',
@@ -31,7 +31,8 @@ const BUILTIN_DSH_SKILLS: string[] = [
   'hmos-network-helper',
   'openharmony-diag',
   'harmonyos-set-alarm',
-  'wechat-ui-automation'
+  'wechat-ui-automation',
+  'shuwei-tv-mcp'
 ];
 const DEPRECATED_DSH_SKILLS: string[] = [
   'hmos-reminder',

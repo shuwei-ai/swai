@@ -44,7 +44,7 @@
 | 📅 **鸿蒙原生 Kit 直连** | 通过 `hmos_service` 网关直连 **Calendar Kit**（日程查询与创建）及 **PublicFileTool**（系统 Download / Documents 与图库读写） |
 | 🌐 **画中画浏览器 & 思考胶囊** | 内置右侧抽屉 ArkWeb 浏览器（Cookie 持久化 + 迷你画中画）与思考胶囊（画中画 / 实况窗模式），配合长时任务后台防冻结 |
 | 💻 **离线沙箱、终端与原生多机 SSH** | 内置 **CPython 3.13 + HarmonyOS JSVM (V8)** 离线代码沙箱、**xterm.js WebGL** 全屏 Shell 终端，以及 **原生 SSH-2.0 多主机客户端**（支持同时管理 HiSH 本地 Linux 与多台远程服务器，按别名/主机路由并发执行） |
-| 🧩 **自定义 MCP 与 ClashBox 协同** | 支持接入自定义 MCP 服务器；可连接 ClashBox 的 AI MCP 服务（Streamable HTTP），在对话中查询 HTTPS 解码抓包、编写与校验模块脚本 |
+| 🧩 **自定义 MCP、TV 控制与 ClashBox 协同** | 原生支持接入 Streamable HTTP / 自定义 MCP 服务器；内置 `shuwei-tv-mcp` 技能，开箱支持连接 [shuwei-ai/TV](https://github.com/shuwei-ai/TV)（`http://<设备IP>:9978/mcp`）实现局域网全自动遥控电视与影音播放；亦可连接 ClashBox AI MCP 服务查询抓包与编写模块脚本 |
 | 🔒 **端侧隐私优先** | 运行环境、工作区文件与本地凭证均保留在设备端，代码开源可审计 |
 
 ---
@@ -112,6 +112,7 @@
 | 🗂️ **文件管理与图库协同** | “把报告存进系统文档，再看相册最新截图” | 导出文件至系统 Documents 目录并读取相册最新截图进行多模态分析 | — |
 | 📝 **撰写并发布小红书** | “把今天的开发记录整理成一篇小红书发出去” | 生成标题、正文与标签，拉起小红书选图填写并提交 | — |
 | 📰 **公众号写作与排版** | “把这篇技术文章排版好，存到公众号草稿箱” | Markdown 转公众号样式，复用持久化 Cookie 写入后台草稿箱 | — |
+| 📺 **局域网 TV 影音 MCP 遥控** | “唤醒客厅电视，搜一下《三体》第 1 集并跳到 14 分 38 秒” | 通过 Streamable HTTP MCP 连接 [shuwei-ai/TV](https://github.com/shuwei-ai/TV)（63 工具），完成远程唤醒切前台、点播搜片选集、直播切台、弹幕字幕调节与画面截屏 | — |
 
 ---
 
